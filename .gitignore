@@ -21,9 +21,16 @@ build/
 .env.*
 !.env.example
 
+# Local IDE files
+.vscode/
+.idea/
+
 # Others & Local-only
 .private/
 .agents/
-PROGRESS.md
-ctktable_ai_guide.md
 
+# Temporary files
+*.tmp
+*.log
+*.bak
+*.orig

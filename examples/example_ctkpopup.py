@@ -1,7 +1,7 @@
 """Quick-start example for CTkPopup modal dialogs.
 
 Opens a blocking confirmation dialog with the question preset, capturing
-the user's boolean choice to update status text in real time.
+the user's choice to update status text in real time.
 
 Author: Rafalus
 Repository: https://github.com/RafalusWorks/ctkforge
@@ -37,7 +37,7 @@ def show_confirm_dialog() -> None:
     # .get() synchronously blocks until user chooses an action or dismisses dialog
     choice = popup.get()
 
-    if choice is True:
+    if choice == "yes":
         status_label.configure(text="Result: User clicked Yes", text_color="#10B981")
     else:
         status_label.configure(
