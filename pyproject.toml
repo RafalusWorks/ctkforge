@@ -62,7 +62,7 @@ Discussions = "https://github.com/RafalusWorks/ctkforge/discussions"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"*" = ["*.png"]
+"*" = ["*.png", "*.jpg"]
 
 [tool.ruff]
 line-length = 120

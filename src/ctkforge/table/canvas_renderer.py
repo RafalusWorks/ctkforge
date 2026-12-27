@@ -22,6 +22,7 @@ from ctkforge.table.constants import (
 )
 from ctkforge.table.data_model import TableDataModel
 from ctkforge.table.selection_manager import SelectionManager
+from ctkforge.table.thumbnail_cache import ThumbnailCache, parse_image_cell, resolve_image_label
 
 
 class TableRenderer:
@@ -259,6 +260,10 @@ class TableRenderer:
         visible_cols: list[int] | None = None,
         resolve_color: Callable[[Any], str] | None = None,
         format_cell: Callable[[int, Any], str] | None = None,
+        is_image_column: Callable[[int], bool] | None = None,
+        thumbnail_cache: ThumbnailCache | None = None,
+        scaled_image_v_padding: int = 4,
+        scaled_image_label_gap: int = 4,
     ) -> None:
         """Render rows and cells within the visible viewport."""
         canvas.delete("all")
@@ -324,6 +329,29 @@ class TableRenderer:
                 cell_font_obj = col_font_objs[c] if (col_font_objs and c in col_font_objs) else body_font_obj
 
                 raw_val = row_data[c]
+                if is_image_column is not None and is_image_column(c):
+                    self._render_image_cell(
+                        canvas=canvas,
+                        col_index=c,
+                        raw_val=raw_val,
+                        x_left=x_left,
+                        x_right=x_right,
+                        y_top=y_top,
+                        y_bottom=y_bottom,
+                        col_w=col_w,
+                        max_text_w=max_text_w,
+                        scaled_padding=scaled_padding,
+                        scaled_image_v_padding=scaled_image_v_padding,
+                        scaled_image_label_gap=scaled_image_label_gap,
+                        current_text_color=current_text_color,
+                        cell_font=cell_font,
+                        cell_font_obj=cell_font_obj,
+                        column_alignments=column_alignments,
+                        format_cell=format_cell,
+                        thumbnail_cache=thumbnail_cache,
+                    )
+                    continue
+
                 display_str = format_cell(c, raw_val) if format_cell is not None else str(raw_val)
                 display_val = self.truncate_text(display_str, max_text_w, cell_font_obj)
 
@@ -358,6 +386,75 @@ class TableRenderer:
                     outline=divider_color_hex,
                     dash=FOCUS_RING_DASH,
                 )
+
+    def _render_image_cell(
+        self,
+        *,
+        canvas: tk.Canvas,
+        col_index: int,
+        raw_val: Any,
+        x_left: float,
+        x_right: float,
+        y_top: float,
+        y_bottom: float,
+        col_w: int,
+        max_text_w: int,
+        scaled_padding: int,
+        scaled_image_v_padding: int,
+        scaled_image_label_gap: int,
+        current_text_color: str,
+        cell_font: Any,
+        cell_font_obj: tkfont.Font,
+        column_alignments: dict[int, str] | None,
+        format_cell: Callable[[int, Any], str] | None,
+        thumbnail_cache: ThumbnailCache | None,
+    ) -> None:
+        """Draw a thumbnail pinned to the top zone with an optional label reserved underneath."""
+        path, _ = parse_image_cell(raw_val)
+        if path is None:
+            return
+
+        label_h = int(cell_font_obj.metrics("linespace"))
+        label_center_y = y_bottom - scaled_image_v_padding - (label_h / 2)
+        thumb_top = y_top + scaled_image_v_padding
+        thumb_bottom = y_bottom - scaled_image_v_padding - label_h - scaled_image_label_gap
+        box_w = max(0, col_w - (scaled_padding * 2))
+        box_h = max(0, int(thumb_bottom - thumb_top))
+
+        if thumbnail_cache is not None and box_w > 0 and box_h > 0:
+            photo = thumbnail_cache.get_thumbnail(path, box_w, box_h)
+            if photo is not None:
+                canvas.create_image(
+                    (x_left + x_right) / 2,
+                    (thumb_top + thumb_bottom) / 2,
+                    image=photo,
+                    anchor="center",
+                )
+
+        display_str = format_cell(col_index, raw_val) if format_cell is not None else resolve_image_label(raw_val, None)
+        if not display_str:
+            return
+
+        display_val = self.truncate_text(display_str, max_text_w, cell_font_obj)
+        align = column_alignments.get(col_index, "center") if column_alignments else "center"
+        if align == "center":
+            anchor = "center"
+            x_pos = (x_left + x_right) / 2
+        elif align == "right":
+            anchor = "e"
+            x_pos = x_right - scaled_padding
+        else:
+            anchor = "w"
+            x_pos = x_left + scaled_padding
+
+        canvas.create_text(
+            x_pos,
+            label_center_y,
+            text=display_val,
+            anchor=anchor,
+            fill=current_text_color,
+            font=cell_font,
+        )
 
     @staticmethod
     def sync_scrollbars(

@@ -34,6 +34,7 @@ class HeaderController:
         clear_sort: Callable[[], None],
         redraw_header: Callable[[], None],
         redraw: Callable[[], None],
+        is_image_column: Callable[[int], bool] | None = None,
     ) -> None:
         """Wire the controller to the table through shared collaborators and plain callbacks.
 
@@ -52,6 +53,7 @@ class HeaderController:
             clear_sort: Restores the original row order.
             redraw_header: Repaints only the header.
             redraw: Repaints the whole table.
+            is_image_column: Checks whether a column holds thumbnails and ignores width resizing.
         """
         self._widget = widget
         self._header_canvas = header_canvas
@@ -66,6 +68,7 @@ class HeaderController:
         self._clear_sort = clear_sort
         self._redraw_header = redraw_header
         self._redraw = redraw
+        self._is_image_column = is_image_column
 
         self._column_resizer = ColumnResizer()
         self._hovered_col: int | None = None
@@ -150,6 +153,9 @@ class HeaderController:
         divider_tol = scale(self._widget, DIVIDER_HOVER_TOLERANCE)
 
         matched = self._column_resizer.check_divider_hover(logical_x, col_offsets, divider_tol)
+        if matched is not None and self._is_divider_locked(matched, visible_cols):
+            self._column_resizer.clear_hover()
+            matched = None
         if matched is not None:
             self._set_cursor("sb_h_double_arrow")
             self._set_hovered_col(None)
@@ -175,7 +181,7 @@ class HeaderController:
         col_widths, col_offsets = self._layout_mgr.calculate_geometry(self._get_canvas_width())
 
         divider = self._column_resizer.hover_divider_col
-        if divider is not None:
+        if divider is not None and not self._is_divider_locked(divider, visible_cols):
             self._column_resizer.start_resize(visible_cols[divider - 1], event.x, col_widths[divider - 1])
             return
 
@@ -218,6 +224,8 @@ class HeaderController:
             divider = self._column_resizer.check_divider_hover(logical_x, col_offsets, divider_tol)
 
         if divider is not None:
+            if self._is_divider_locked(divider, visible_cols):
+                return
             self._column_resizer.end_resize()
             self._layout_mgr.auto_fit_column(visible_cols[divider - 1])
             if has_position:
@@ -229,6 +237,12 @@ class HeaderController:
     # -------------------------------------------------------------------------
     # Internal Helpers
     # -------------------------------------------------------------------------
+
+    def _is_divider_locked(self, divider: int, visible_cols: list[int]) -> bool:
+        """Return whether the column immediately left of a divider is a locked image column."""
+        if self._is_image_column is None or not (0 < divider <= len(visible_cols)):
+            return False
+        return bool(self._is_image_column(visible_cols[divider - 1]))
 
     def _toggle_sort(self, col: int) -> None:
         """Cycle a column through ascending, descending, and unsorted."""

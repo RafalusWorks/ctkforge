@@ -25,6 +25,7 @@ Comprehensive implementation guide for structuring, styling, configuring, and ma
    - [Column Sort Keys](#column-sort-keys)
    - [In-Place Cell Editing](#in-place-cell-editing)
    - [Column Formatters & Visual Presentation](#column-formatters--visual-presentation)
+   - [Image Columns](#image-columns)
 5. [Runtime Data Operations](#5-runtime-data-operations)
    - [Inserting, Updating & Deleting Records](#inserting-updating--deleting-records)
    - [Managing Column Headers](#managing-column-headers)
@@ -221,8 +222,8 @@ table = CTkTable(
   * `"cell"`: Clicks highlight only the targeted individual cell. Recommended for spreadsheets and numeric entry.
 
 * **`selection_mode`**:
-  * `"extended"` *(default)*: Full multi-selection support with `Ctrl+Click` (cherry-pick), `Shift+Click` (continuous range), `Ctrl+A` (select all), and `Shift+Up/Down` (extend selection).
-  * `"single"`: Restricts selection to exactly one item at any time.
+  * `"single"` *(default)*: Restricts selection to exactly one item at any time.
+  * `"extended"`: Full multi-selection support with `Ctrl+Click` (cherry-pick), `Shift+Click` (continuous range), `Ctrl+A` (select all), and `Shift+Up/Down` (extend selection).
   * `"none"`: Disables interactive and visual selection completely (suitable for read-only status monitors and logs).
 
 ### Reading & Modifying Selection State
@@ -245,7 +246,7 @@ table.clear_selection()
 ```
 
 #### Selection Event Callback
-Listen for selection changes using the `command` parameter:
+Listen for selection changes using the `command` parameter. It receives `display_row` indexes (`list[int]`) in `"row"` mode, or `(display_row, col)` tuples (`list[tuple[int, int]]`) in `"cell"` mode:
 
 ```python
 def on_selection(items):
@@ -264,6 +265,10 @@ table = CTkTable(app, copyable=True)
 ```
 
 * **Keyboard Shortcut**: Press **`Ctrl + C`** while focused on the table to copy selected items to the clipboard.
+* **Visible Text Only**: Only the visible text is copied. Formatted columns copy their formatted string—literally what's visible on screen (not the raw value), and image columns copy their label text (not the image file or pixels).
+  ```text
+  [█████████░]  95%
+  ```
 * **Format**: Data is formatted as standard Tab-Separated Values (TSV) with newlines, enabling clean pastes directly into Microsoft Excel, Google Sheets, or text editors.
 * **Row vs. Cell Copy Scope**:
   * In **row mode** (`selection_target="row"`): copies the entire underlying row record from memory. If a row contains extra hidden fields beyond the visible column count, those trailing values are included. If a row contains fewer values than the column count, only the existing items are copied.
@@ -275,7 +280,7 @@ table = CTkTable(app, copyable=True)
 
 ---
 
-## 4. Sorting & In-Place Editing
+## 4. Sorting, In-Place Editing & Formatting
 
 ### Interactive & Programmatic Sorting
 
@@ -368,14 +373,14 @@ table = CTkTable(
 * **Trigger**: Double-click any cell or press **`Enter`** on a focused cell.
 * **Commit**: Press **`Enter`** or click outside the cell (`FocusOut`).
 * **Cancel**: Press **`Escape`** to discard changes.
-* **Sort Safety**: Committing an edit to a cell in the actively sorted column automatically freezes the sort (`freeze_sort()`), clearing the header arrow so the row remains in place.
+* **Sort Safety**: Committing an interactive edit to a cell in the actively sorted column freezes the sort (`freeze_sort()`), clearing the header arrow so the row stays in place. Programmatic updates via `update_cell()` and `update_row()` re-sort automatically instead.
 
 #### Commit Callback (`on_cell_edit`)
 Hook into edit commits to trigger database syncs or validations:
 
 ```python
-def handle_cell_edit(storage_row: int, col: int, old_val: str, new_val: str) -> None:
-    print(f"Row {storage_row}, Col {col} changed from '{old_val}' to '{new_val}'")
+def handle_cell_edit(row_id: int, col: int, old_val: str, new_val: str) -> None:
+    print(f"Row ID {row_id}, Col {col} changed from '{old_val}' to '{new_val}'")
 
 
 table = CTkTable(app, on_cell_edit=handle_cell_edit)
@@ -418,13 +423,58 @@ table = CTkTable(
 )
 
 # Read raw vs. formatted cell values:
-raw_val = table.get(0, "Progress")          # Returns 80 (int)
-raw_cell = table.get_cell(0, 1)             # Returns 80 (int)
+raw_val = table.get(0, "Progress")  # Returns 80 (int)
+raw_cell = table.get_cell(0, 1)  # Returns 80 (int)
 disp_text = table.get_formatted_cell(0, 1)  # Returns "[========  ]" (str)
 
 # Dynamically change or clear formatters at runtime:
 table.set_column_formatter("Price", lambda v: f"€{v:,.2f}")
 table.clear_column_formatters()
+```
+
+### Image Columns
+
+Mark columns as `"image"` with `column_types` to display thumbnails stacked above an optional single-line label inside a uniform `row_height`.
+
+* **Read-Only & Locked Widths**: Image columns cannot be edited inline, ignore header divider drag-resizing and auto-fit, and default to `120` logical pixels when no explicit width is set.
+* **Cell Values**: Pass `str | Path` (displays the file name), `(path, label)` (`""` hides the label while keeping thumbnails aligned at the top), or `None` / `""` for a blank cell. Missing or unreadable files show a bundled broken-image placeholder.
+* **Dynamic Labels**: Use `set_column_formatter(...)` to switch labels without reloading thumbnails. On image columns, formatters receive the extracted path.
+* **Double-Click & Selection**: Single-click uses the standard `command` callback. Mouse double-click on any non-editable cell (including image cells) calls `on_cell_double_click(row_id, col)`.
+* **Clipboard**: When `copyable=True`, `Ctrl+C` and `copy_selection()` copy each image column's visible label text (file name, custom label, formatter output, or `""` for blank cells).
+* **Sorting**: Defaults to case-insensitive file name; override with `sort_key` when needed.
+* **Cache Refresh**: Call `table.clear_image_cache()` after overwriting image files on disk.
+
+```python
+from pathlib import Path
+from ctkforge import CTkTable
+
+table = CTkTable(
+    app,
+    headers=["Photo", "Category"],
+    values=[
+        [Path("photos/sunset.jpg"), "Landscape"],
+        [(Path("photos/portrait.jpg"), "Custom Label"), "People"],
+        [(Path("photos/icon.png"), ""), "UI"],
+        [None, "Empty"],
+    ],
+    column_types={"Photo": "image"},
+    column_widths={"default": "auto", "Photo": 160},
+    row_height=110,
+    on_cell_double_click=lambda row_id, col: print(f"Opened row {row_id}, col {col}"),
+)
+```
+
+#### Handling Double-Clicks on Read-Only Columns
+
+One `on_cell_double_click(row_id, col)` callback handles every non-editable column in the table (image columns, columns with `editable=False`, and formatted columns). Check `col` inside it to open different windows for different columns; editable columns still open the inline text editor instead.
+
+```python
+def on_double_click(row_id: int, col: int) -> None:
+    match col:
+        case 0:  # Image column (column_types="image")
+            open_image_viewer(row_id)
+        case 1:  # Text column (editable=False)
+            open_text_editor_window(row_id)
 ```
 
 ---
@@ -556,8 +606,8 @@ data = [
 ]
 
 
-def on_cell_edit(storage_row: int, col: int, old_val: str, new_val: str) -> None:
-    print(f"Row {storage_row}, Col {col} changed: '{old_val}' -> '{new_val}'")
+def on_cell_edit(row_id: int, col: int, old_val: str, new_val: str) -> None:
+    print(f"Row ID {row_id}, Col {col} changed: '{old_val}' -> '{new_val}'")
 
 
 def on_selection(items) -> None:

@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import customtkinter as ctk
 import pytest
+from PIL import Image
 
 from ctkforge.geometry import scale
 from ctkforge.table import CTkTable
-from ctkforge.table.constants import MIN_COLUMN_WIDTH
+from ctkforge.table.constants import DEFAULT_IMAGE_COLUMN_WIDTH, MIN_COLUMN_WIDTH
+from ctkforge.table.thumbnail_cache import (
+    extract_image_sort_key,
+    parse_image_cell,
+    resolve_image_label,
+)
 
 DEMO_HEADERS: list[str] = ["ID", "Name", "Department", "Salary (£)", "Status"]
 DEMO_SORT_KEY: dict[int | str, str] = {0: "int", 3: "int"}
@@ -1351,6 +1358,366 @@ def test_column_formatters() -> None:
         assert table.get_formatted_cell(0, "ID") == "#0001"
 
         print("test_column_formatters: PASSED", flush=True)
+    finally:
+        table.destroy()
+        root.destroy()
+
+
+def test_image_columns_parsing_and_labels() -> None:
+    """Verify image cell parsing, label resolution, formatter path extraction, and filename sort keys."""
+    assert parse_image_cell(None) == (None, None)
+    assert parse_image_cell("") == (None, None)
+    assert parse_image_cell("   ") == (None, None)
+    assert parse_image_cell((None, "Ignored")) == (None, None)
+    assert parse_image_cell(("", "Ignored")) == (None, None)
+    assert parse_image_cell(("C:/photos/cat.jpg", None)) == ("C:/photos/cat.jpg", "")
+    assert parse_image_cell(("C:/photos/cat.jpg", "Kitty")) == ("C:/photos/cat.jpg", "Kitty")
+    assert parse_image_cell(Path("photos/dog.png")) == (Path("photos/dog.png"), None)
+    assert parse_image_cell("photos/bird.webp") == ("photos/bird.webp", None)
+
+    assert resolve_image_label("photos/Cat.JPG") == "Cat.JPG"
+    assert resolve_image_label(("photos/Cat.JPG", "Custom")) == "Custom"
+    assert resolve_image_label(("photos/Cat.JPG", "")) == ""
+    assert resolve_image_label(None) == ""
+
+    seen_paths: list[Any] = []
+
+    def _label_from_path(path: Any) -> str:
+        seen_paths.append(path)
+        return Path(path).stem.upper()
+
+    assert resolve_image_label(("photos/alpha.jpg", "Ignored"), _label_from_path) == "ALPHA"
+    assert resolve_image_label("photos/beta.jpg", _label_from_path) == "BETA"
+    assert seen_paths == ["photos/alpha.jpg", "photos/beta.jpg"]
+
+    def _broken_formatter(_path: Any) -> str:
+        raise ValueError("boom")
+
+    assert resolve_image_label(("photos/gamma.jpg", "Fallback"), _broken_formatter) == "Fallback"
+    assert resolve_image_label("photos/delta.jpg", _broken_formatter) == "delta.jpg"
+
+    assert extract_image_sort_key("dir_z/Alpha.jpg") == "alpha.jpg"
+    assert extract_image_sort_key(("dir_a/beta.PNG", "ZZZ")) == "beta.png"
+    assert extract_image_sort_key(None) == ""
+
+
+def test_image_columns_rendering_alignment_and_fallback(tmp_path: Path) -> None:
+    """Verify thumbnail scaling, EXIF rotation, empty-label alignment, blank cells, and broken fallback."""
+    wide_path = tmp_path / "wide.png"
+    Image.new("RGB", (400, 200), (40, 120, 200)).save(wide_path)
+
+    tiny_path = tmp_path / "tiny.png"
+    Image.new("RGB", (16, 16), (220, 80, 40)).save(tiny_path)
+
+    exif_path = tmp_path / "exif_rot.jpg"
+    exif_img = Image.new("RGB", (200, 100), (40, 180, 90))
+    exif = Image.Exif()
+    exif[274] = 6  # Rotate 90 degrees clockwise -> 100x200 portrait
+    exif_img.save(exif_path, exif=exif)
+
+    corrupt_path = tmp_path / "corrupt.jpg"
+    corrupt_path.write_bytes(b"not-a-valid-image")
+
+    missing_path = tmp_path / "does_not_exist.jpg"
+
+    root = ctk.CTk()
+    root.geometry("600x900+9999+9999")
+    root.deiconify()
+    table = CTkTable(
+        root,
+        width=600,
+        height=850,
+        headers=["Photo", "Notes"],
+        values=[
+            [wide_path, "labeled"],
+            [(wide_path, ""), "empty label"],
+            [tiny_path, "tiny"],
+            [exif_path, "exif"],
+            [missing_path, "missing"],
+            [corrupt_path, "corrupt"],
+            [None, "blank"],
+        ],
+        column_types={"Photo": "image"},
+        column_widths={"Photo": 160, "Notes": "auto"},
+        row_height=100,
+    )
+    try:
+        table.pack(fill="both", expand=True)
+        root.update()
+
+        canvas = table._table_canvas
+        image_items = [item for item in canvas.find_all() if canvas.type(item) == "image"]
+        # Six non-blank rows render thumbnails; the blank None row renders none
+        assert len(image_items) == 6
+
+        # Thumbnail Y center stays aligned even when the label is empty
+        coords_labeled = canvas.coords(image_items[0])
+        coords_empty_label = canvas.coords(image_items[1])
+        scaled_row = table._get_scaled_row_height()
+        rel_y_labeled = coords_labeled[1]
+        rel_y_empty = coords_empty_label[1] - scaled_row
+        assert abs(rel_y_labeled - rel_y_empty) <= 1.0
+
+        # Empty-label row omits the label text inside the Photo column
+        photo_col_w = table._layout_mgr.calculate_geometry(canvas.winfo_width())[0][0]
+        text_items = [
+            canvas.itemcget(item, "text")
+            for item in canvas.find_all()
+            if canvas.type(item) == "text" and canvas.coords(item)[0] < photo_col_w
+        ]
+        assert "wide.png" in text_items
+        assert text_items.count("wide.png") == 1
+
+        # Verify scaling rules directly through the cache
+        tiny_photo = table._thumbnail_cache.get_thumbnail(tiny_path, 120, 80)
+        assert tiny_photo is not None
+        assert (tiny_photo.width(), tiny_photo.height()) == (16, 16)
+
+        wide_photo = table._thumbnail_cache.get_thumbnail(wide_path, 120, 80)
+        assert wide_photo is not None
+        assert wide_photo.width() <= 120 and wide_photo.height() <= 80
+        assert abs((wide_photo.width() / wide_photo.height()) - 2.0) < 0.05
+
+        exif_photo = table._thumbnail_cache.get_thumbnail(exif_path, 120, 80)
+        assert exif_photo is not None
+        assert exif_photo.height() > exif_photo.width()
+
+        # Missing and corrupt images return the shared broken placeholder without crashing
+        missing_photo = table._thumbnail_cache.get_thumbnail(missing_path, 120, 80)
+        corrupt_photo = table._thumbnail_cache.get_thumbnail(corrupt_path, 120, 80)
+        assert missing_photo is not None
+        assert corrupt_photo is missing_photo
+    finally:
+        table.destroy()
+        root.destroy()
+
+
+def test_image_columns_dynamic_labels_and_cache(tmp_path: Path) -> None:
+    """Verify dynamic label switching hits the cache, LRU eviction works, and row_height resets cache."""
+    paths: list[Path] = []
+    for idx in range(3):
+        img_path = tmp_path / f"img_{idx}.png"
+        Image.new("RGB", (80, 60), (40 * idx, 100, 180)).save(img_path)
+        paths.append(img_path)
+
+    root = ctk.CTk()
+    root.geometry("500x400+9999+9999")
+    root.deiconify()
+    table = CTkTable(
+        root,
+        width=500,
+        height=400,
+        headers=["Photo", "Name"],
+        values=[[paths[0], "A"], [paths[1], "B"]],
+        column_types={0: "image"},
+        image_cache_size=2,
+        row_height=90,
+    )
+    try:
+        table.pack(fill="both", expand=True)
+        root.update()
+
+        assert table.cget("image_cache_size") == 2
+        loads_after_initial = table._thumbnail_cache._load_count
+        assert loads_after_initial == 2
+
+        # Dynamic formatter label switch must not reload thumbnails from disk
+        table.set_column_formatter("Photo", lambda p: f"LABEL:{Path(p).stem}")
+        root.update()
+        assert table.get_formatted_cell(0, "Photo") == "LABEL:img_0"
+        assert table._thumbnail_cache._load_count == loads_after_initial
+
+        # Updating tuple label for the same path also reuses the cached thumbnail
+        table.set_column_formatter("Photo", None)
+        table.update_cell(0, "Photo", (paths[0], "Renamed"))
+        root.update()
+        assert table.get_formatted_cell(0, "Photo") == "Renamed"
+        assert table._thumbnail_cache._load_count == loads_after_initial
+
+        # Loading a third distinct path evicts the least-recently-used entry
+        table._thumbnail_cache.get_thumbnail(paths[2], 100, 60)
+        assert table._thumbnail_cache.size == 2
+
+        # Replacing values keeps cached thumbnails intact
+        table.configure(values=[[paths[0], "A2"], [paths[1], "B2"]])
+        root.update()
+        assert table._thumbnail_cache.size == 2
+
+        # Changing row_height clears cached thumbnails so they regenerate at the new size
+        table.configure(row_height=120)
+        root.update()
+        assert table._thumbnail_cache._load_count > loads_after_initial
+
+        # Explicit clear empties the cache
+        table.clear_image_cache(redraw=False)
+        assert table._thumbnail_cache.size == 0
+    finally:
+        table.destroy()
+        root.destroy()
+
+
+def test_image_columns_widths_resize_lock_and_autofit(tmp_path: Path) -> None:
+    """Verify default image width, blocked right-edge resize/auto-fit, and unlocked text columns."""
+    img_path = tmp_path / "sample.png"
+    Image.new("RGB", (60, 60), (90, 90, 200)).save(img_path)
+
+    root = ctk.CTk()
+    root.geometry("600x300+9999+9999")
+    root.deiconify()
+    table = CTkTable(
+        root,
+        width=600,
+        height=300,
+        headers=["Name", "Photo", "Notes"],
+        values=[["Long Name Value", img_path, "Some Notes"]],
+        column_types={"Photo": "image"},
+        row_height=90,
+    )
+    try:
+        table.pack(fill="both", expand=True)
+        root.update()
+
+        canvas_w = table._table_canvas.winfo_width()
+        col_widths, col_offsets = table._layout_mgr.calculate_geometry(canvas_w)
+        assert col_widths[1] == scale(table, DEFAULT_IMAGE_COLUMN_WIDTH)
+
+        class _Evt:
+            def __init__(self, x: int) -> None:
+                self.x = x
+
+        # Divider to the right of Photo (index 2) is locked
+        hc = table._header_controller
+        hc.on_motion(_Evt(col_offsets[2]))
+        assert hc.current_cursor != "sb_h_double_arrow"
+        hc.on_click(_Evt(col_offsets[2]))
+        assert not hc.column_resizer.is_resizing
+        hc.on_double_click(_Evt(col_offsets[2]))
+        assert table._layout_mgr.calculate_geometry(canvas_w)[0][1] == col_widths[1]
+
+        # Divider to the left of Photo (index 1) still resizes the Name column
+        hc.on_motion(_Evt(col_offsets[1]))
+        assert hc.current_cursor == "sb_h_double_arrow"
+        hc.on_click(_Evt(col_offsets[1]))
+        assert hc.column_resizer.is_resizing
+        assert hc.column_resizer.resizing_col == 0
+        hc.on_drag(_Evt(col_offsets[1] + 30))
+        hc.on_release(_Evt(col_offsets[1] + 30))
+        assert table._layout_mgr.calculate_geometry(canvas_w)[0][0] > col_widths[0]
+        assert table._layout_mgr.calculate_geometry(canvas_w)[0][1] == col_widths[1]
+
+        # auto_fit_columns and auto_fit_column skip the image column
+        before_photo_w = table._layout_mgr.calculate_geometry(canvas_w)[0][1]
+        table.auto_fit_column("Photo")
+        table.auto_fit_columns()
+        assert table._layout_mgr.calculate_geometry(canvas_w)[0][1] == before_photo_w
+
+        # Explicit integer width is honored
+        table.configure(column_widths={"default": "auto", "Photo": 180})
+        root.update()
+        assert table._layout_mgr.calculate_geometry(canvas_w)[0][1] == scale(table, 180)
+    finally:
+        table.destroy()
+        root.destroy()
+
+
+def test_image_columns_sorting_readonly_double_click_and_clipboard(tmp_path: Path) -> None:
+    """Verify filename sorting, sort_key override, read-only lock, double-click callback, and copy disable."""
+    p_zebra = tmp_path / "dir_a" / "zebra.png"
+    p_alpha = tmp_path / "dir_z" / "Alpha.png"
+    p_middle = tmp_path / "dir_m" / "middle.png"
+    for p in (p_zebra, p_alpha, p_middle):
+        p.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (40, 40), (100, 150, 200)).save(p)
+
+    double_clicks: list[tuple[int, int]] = []
+
+    root = ctk.CTk()
+    root.geometry("600x400+9999+9999")
+    root.deiconify()
+    table = CTkTable(
+        root,
+        width=600,
+        height=400,
+        headers=["Photo", "ReadOnlyText", "EditableText"],
+        values=[
+            [(p_zebra, "Label A"), "RO 0", "ED 0"],
+            [(p_alpha, "Label Z"), "RO 1", "ED 1"],
+            [p_middle, "RO 2", "ED 2"],
+            [None, "RO 3", "ED 3"],
+        ],
+        column_types={"Photo": "image"},
+        editable={"default": False, "EditableText": True},
+        copyable=True,
+        row_height=80,
+        on_cell_double_click=lambda row_id, col: double_clicks.append((row_id, col)),
+    )
+    try:
+        table.pack(fill="both", expand=True)
+        root.update()
+
+        # Image columns are never editable even when forced via editable dict
+        table.configure(editable={"Photo": True})
+        assert not table._is_column_editable(0)
+        table.start_editing(0, 0)
+        assert not table.is_editing
+
+        # Default sorting uses case-insensitive filename (blank sorts first)
+        table.sort_by(0, ascending=True)
+        root.update()
+        assert table.get_cell(0, 0) is None
+        assert table.get_cell(1, 0) == (p_alpha, "Label Z")
+        assert table.get_cell(2, 0) == p_middle
+        assert table.get_cell(3, 0) == (p_zebra, "Label A")
+
+        # Explicit sort_key overrides default filename sorting
+        table.configure(sort_key={0: lambda v: v[1] if isinstance(v, tuple) else ""})
+        table.sort_by(0, ascending=True)
+        root.update()
+        assert table.get_cell(2, 0) == (p_zebra, "Label A")
+        assert table.get_cell(3, 0) == (p_alpha, "Label Z")
+
+        # Double-clicking image or non-editable text fires callback with permanent row_id
+        canvas_w = table._table_canvas.winfo_width()
+        _, col_offsets = table._layout_mgr.calculate_geometry(canvas_w)
+        scaled_row = table._get_scaled_row_height()
+
+        class _Evt:
+            def __init__(self, x: int, y: int) -> None:
+                self.x = x
+                self.y = y
+
+        row_id_at_2 = table.get_row_id(2)
+        table._on_body_double_click(_Evt(col_offsets[0] + 10, 2 * scaled_row + 10))
+        table._on_body_double_click(_Evt(col_offsets[1] + 10, 2 * scaled_row + 10))
+        assert double_clicks == [(row_id_at_2, 0), (row_id_at_2, 1)]
+
+        # Double-clicking an editable cell opens the editor instead of firing on_cell_double_click
+        table._on_body_double_click(_Evt(col_offsets[2] + 10, 2 * scaled_row + 10))
+        assert table.is_editing
+        assert len(double_clicks) == 2
+        table._cancel_edit()
+
+        # Enter key does NOT trigger on_cell_double_click
+        table.select_row(2)
+        table._keyboard_router._on_enter_key(None)
+        assert len(double_clicks) == 2
+
+        # Clipboard copies the visible label text for image columns (even when hidden)
+        table.configure(show_columns={"Photo": False})
+        root.update()
+        assert table._keyboard_router._is_copyable()
+        assert table.copy_selection() == "Label A\tRO 0\tED 0"
+
+        # Switching back to text restores raw value export
+        table.configure(column_types="text", show_columns=True)
+        root.update()
+        assert table.cget("column_types") == "text"
+        assert table._keyboard_router._is_copyable()
+        assert table.copy_selection() != ""
+
+        # Invalid column types fail fast
+        with pytest.raises(ValueError, match="Invalid column type"):
+            table.configure(column_types={"Photo": "hologram"})  # type: ignore[dict-item]
     finally:
         table.destroy()
         root.destroy()

@@ -38,3 +38,9 @@ EDITOR_BORDER_WIDTH: Final[int] = 2
 HEADER_ARC_START_LEFT: Final[int] = 90
 HEADER_ARC_START_RIGHT: Final[int] = 0
 HEADER_ARC_EXTENT: Final[int] = 90
+
+# Image column layout & thumbnail cache defaults
+DEFAULT_IMAGE_COLUMN_WIDTH: Final[int] = 120
+DEFAULT_IMAGE_CACHE_SIZE: Final[int] = 256
+IMAGE_CELL_VERTICAL_PADDING: Final[int] = 4
+IMAGE_LABEL_GAP: Final[int] = 4

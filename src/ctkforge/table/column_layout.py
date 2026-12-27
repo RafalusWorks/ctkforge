@@ -12,6 +12,7 @@ from ctkforge.table.constants import (
     AUTOFIT_FALLBACK_WIDTH,
     AUTOFIT_PADDING_PX,
     AUTOFIT_SAMPLE_ROWS,
+    DEFAULT_IMAGE_COLUMN_WIDTH,
     MIN_COLUMN_WIDTH,
 )
 from ctkforge.table.data_model import TableDataModel
@@ -42,6 +43,7 @@ class ColumnLayoutManager:
         on_layout_changed: Callable[[], None],
         is_column_sortable: Callable[[int], bool] | None = None,
         format_cell: Callable[[int, Any], str] | None = None,
+        is_image_column: Callable[[int], bool] | None = None,
     ) -> None:
         """Wire the manager to the table through plain callbacks.
 
@@ -59,6 +61,7 @@ class ColumnLayoutManager:
             on_layout_changed: Called after widths change so the table can redraw.
             is_column_sortable: Checks whether a specific column header can be clicked to sort.
             format_cell: Converts a cell value into its display string for auto-fit measuring.
+            is_image_column: Checks whether a column holds thumbnails and should stay fixed-width.
         """
         self._widget = widget
         self._data_model = data_model
@@ -71,6 +74,7 @@ class ColumnLayoutManager:
         self._on_layout_changed = on_layout_changed
         self._is_column_sortable = is_column_sortable
         self._format_cell = format_cell
+        self._is_image_column = is_image_column
 
         self._column_widths: Any = column_widths
 
@@ -182,12 +186,20 @@ class ColumnLayoutManager:
 
         return col_widths, col_offsets
 
+    def _is_col_image(self, col: int) -> bool:
+        """Return whether a column is marked as an image column."""
+        return self._is_image_column is not None and bool(self._is_image_column(col))
+
+    def _default_target_for_col(self, col: int) -> int | str:
+        """Return the fallback width target for a column when no explicit size is set."""
+        return DEFAULT_IMAGE_COLUMN_WIDTH if self._is_col_image(col) else "auto"
+
     def _resolve_width_targets(self, visible_cols: list[int]) -> list[int | str]:
         """Pick a width target per visible column: a logical pixel width, or "auto" to share leftover space."""
         raw_widths = self._column_widths
 
         if raw_widths is None or (isinstance(raw_widths, str) and raw_widths.lower() == "auto"):
-            return ["auto"] * len(visible_cols)
+            return [self._default_target_for_col(col) for col in visible_cols]
 
         if isinstance(raw_widths, (int, float)):
             return [max(MIN_COLUMN_WIDTH, int(raw_widths))] * len(visible_cols)
@@ -201,10 +213,10 @@ class ColumnLayoutManager:
                 if isinstance(raw, (int, float)):
                     targets.append(max(MIN_COLUMN_WIDTH, int(raw)))
                 else:
-                    targets.append("auto")
+                    targets.append(self._default_target_for_col(col))
             return targets
 
-        return ["auto"] * len(visible_cols)
+        return [self._default_target_for_col(col) for col in visible_cols]
 
     def _ensure_explicit_widths(self) -> None:
         """Freeze flexible on-screen widths into fixed pixel sizes before single columns are modified."""
@@ -273,14 +285,14 @@ class ColumnLayoutManager:
         self.auto_fit_columns([col_index])
 
     def _resolve_auto_fit_targets(self, columns: list[int | str] | None, total_cols: int) -> list[int]:
-        """Turn requested column keys into valid logical indexes, defaulting to every visible column."""
+        """Turn requested column keys into valid logical indexes, skipping image columns."""
         if columns is None:
-            return self.get_visible_columns()
+            return [col for col in self.get_visible_columns() if not self._is_col_image(col)]
 
         targets: list[int] = []
         for key in columns:
             index = self._resolve_col_index(key)
-            if index is not None and 0 <= index < total_cols:
+            if index is not None and 0 <= index < total_cols and not self._is_col_image(index):
                 targets.append(index)
         return targets
 

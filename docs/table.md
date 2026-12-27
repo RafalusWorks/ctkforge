@@ -109,6 +109,8 @@ app.mainloop()
 | `row_height` | `int` | `28` | Height of each body row in logical pixels (minimum 16). |
 | `row_color` | `str \| tuple[str, str] \| None` | `None` | Base row background color (single color or `(light, dark)` tuple). Defaults to container `fg_color` (uniform flat look). |
 | `alternate_row_color` | `str \| tuple[str, str] \| None` | `None` | Odd row background color for opt-in zebra striping (single color or `(light, dark)` tuple, e.g. `("gray92", "gray14")`). Defaults to `None` (matches `row_color`, no striping). |
+| `column_types` | `str \| dict[int \| str, str]` | `"text"` | *(Scoped Attribute)* Sets each column's cell type (`"text"` or `"image"`). Accepts a single type name (e.g. `"image"`) or a dict keyed by index or header title (e.g. `{"Photo": "image"}`, with unmentioned columns falling back to `"default"` or `"text"`). Image columns are read-only thumbnail cells accepting `str \| Path`, `(path, label)` tuples (`""` hides the label), or `None` / `""` for a blank cell; unspecified widths default to `120` logical pixels, divider dragging and auto-fit are locked, and sorting defaults to case-insensitive file name. |
+| `image_cache_size` | `int` | `256` | Maximum number of scaled thumbnails kept in memory (minimum 1). |
 
 ### Selection & Interaction
 
@@ -118,15 +120,16 @@ app.mainloop()
 | `selection_mode` | `str` | `"single"` | Selection behavior: `"single"` (one item), `"extended"` (Shift/Ctrl range & multi-select), or `"none"` (disabled). |
 | `selected_color` | `str \| tuple[str, str] \| None` | `None` | Highlight fill color for selected items (single color or `(light, dark)` tuple). Defaults to active theme button color. |
 | `selected_text_color` | `str \| tuple[str, str] \| None` | `None` | Text color for selected items (single color or `(light, dark)` tuple). Defaults to active theme button text color. |
-| `command` | `Callable \| None` | `None` | Callback fired whenever selection changes: `def on_select(items): ...` |
-| `copyable` | `bool` | `False` | Master toggle for interactive `Ctrl+C` clipboard copying. Disabled by default. |
+| `command` | `Callable \| None` | `None` | Callback fired whenever selection changes: `def on_select(items): ...`. Passes `list[int]` of `display_row` indexes when `selection_target="row"`, or `list[tuple[int, int]]` of `(display_row, col)` coordinates when `selection_target="cell"`. |
+| `on_cell_double_click` | `Callable[[int, int], None] \| None` | `None` | Callback fired on mouse double-click of any non-editable cell (including image columns): `def on_double_click(row_id, col): ...` |
+| `copyable` | `bool` | `False` | Master toggle for interactive `Ctrl+C` clipboard copying. Disabled by default. Copies only visible text: formatted text for formatted columns, and label text for image columns. |
 
 ### In-Place Cell Editing & Formatting
 
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `editable` | `bool \| dict[int \| str, bool]` | `False` | *(Scoped Attribute)* In-place cell editing control. Accepts a single boolean (e.g. `True`) or a dict for per-column overrides by index or header title (e.g. `{"default": True, 0: False, "ID": False}`). Defaults to `False`. Columns with custom formatters are read-only by default unless explicitly configured in `editable`. If `"default"` is omitted in reconfigures, the active baseline is preserved. |
-| `on_cell_edit` | `Callable \| None` | `None` | Callback fired on edit commit: `def on_edit(actual_row, col, old_val, new_val): ...` |
+| `on_cell_edit` | `Callable \| None` | `None` | Callback fired on edit commit: `def on_edit(row_id, col, old_val, new_val): ...` |
 | `formatters` | `Callable \| dict[int \| str, Callable] \| None` | `None` | *(Scoped Attribute)* Visual presentation transform for cell data. Accepts a callable or a dict mapping column indices or header titles to formatter functions (e.g. `{"Progress": lambda v: f"[{'=' * (v // 10):<10}]"}`). Transforms display text and clipboard export while keeping raw dataset values intact for sorting and math. Formatted columns are read-only by default. |
 
 
@@ -199,7 +202,7 @@ table.delete_rows([0, 1, 3])  # Delete multiple rows in one operation
 ```
 
 #### `.update_cell(row_index: int, col_index: int, value: Any, notify: bool = True) -> None`
-Updates a cell value in-place. If the table is actively sorted by `col_index`, the sort order is refreshed automatically.
+Updates a cell value in-place. If the table is actively sorted by `col_index`, the sort order is refreshed automatically (unlike interactive edits, which freeze the sort).
 ```python
 table.update_cell(0, 3, "$140,000")
 ```
@@ -262,7 +265,7 @@ table.clear_column_formatters()
 ```
 
 #### `.update_row(display_row: int, values: list[Any], notify: bool = True) -> None`
-Atomically updates an entire row record in-place. If the table is actively sorted by one of the modified columns, the sort order refreshes automatically.
+Atomically updates an entire row record in-place. If the table is actively sorted by one of the modified columns, the sort order refreshes automatically (unlike interactive edits, which freeze the sort).
 ```python
 table.update_row(0, [1, "Ada Lovelace", "Mathematician", "£150,000"])
 ```
@@ -439,7 +442,7 @@ table.auto_fit_columns([0, 1, "Salary"])  # Fit specific subset of columns
 ### Cell Editing Methods
 
 > [!NOTE]
-> Committing an edit to a cell in the actively sorted column automatically freezes the sort (`freeze_sort()`), clearing the header arrow so the row remains in place.
+> Committing an interactive edit to a cell in the actively sorted column freezes the sort (`freeze_sort()`), clearing the header arrow so the row stays in place. Programmatic updates via `.update_cell()` and `.update_row()` re-sort automatically instead.
 
 #### `.start_editing(row: int, col: int) -> None`
 Programmatically mounts the floating `CTkEntry` editor over the target cell.
@@ -457,8 +460,14 @@ table.edit_focused_cell()
 
 ### Clipboard & Shortcuts
 
+#### `.clear_image_cache(redraw: bool = True) -> None`
+Drops all cached thumbnails so image columns reload from disk on the next redraw.
+```python
+table.clear_image_cache()
+```
+
 #### `.copy_selection() -> str`
-Copies currently highlighted rows or cells to the system clipboard as Tab-Separated Values (TSV) with newlines and returns the string. Pastes directly into Excel or text editors.
+Copies currently highlighted rows or cells to the system clipboard as Tab-Separated Values (TSV) with newlines and returns the string. Pastes directly into Excel or text editors. Copies only visible text: formatted text for formatted columns, and label text for image columns.
 - In row selection mode (`selection_target="row"`): exports the entire underlying row record from memory (including trailing hidden fields if surplus, or only existing items if short).
 - In cell selection mode (`selection_target="cell"`): exports only highlighted visible cells (missing items in short rows export as empty strings).
 ```python

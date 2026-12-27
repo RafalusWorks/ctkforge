@@ -7,6 +7,8 @@ order, allowing fast sorting without rearranging or mutating the original data l
 from collections.abc import Callable
 from typing import Any, Literal
 
+from ctkforge.table.thumbnail_cache import extract_image_sort_key
+
 SortKey = Literal["str", "int", "float", "date"] | Callable[[Any], Any]
 
 __all__ = ["SortKey", "TableDataModel"]
@@ -23,6 +25,8 @@ class TableDataModel:
         self,
         values: list[list[Any]] | None = None,
         sort_key: SortKey | dict[int | str, SortKey] | None = None,
+        *,
+        is_image_column: Callable[[int], bool] | None = None,
     ) -> None:
         """Initialize dataset storage, visual row mappings, and sort key rules."""
         self._values: list[list[Any]] = [list(row) for row in values] if values is not None else []
@@ -30,6 +34,7 @@ class TableDataModel:
         self._next_row_id: int = len(self._values)
         self._row_indexes: list[int] = list(range(len(self._values)))
         self._cell_text_colors: dict[int, dict[int, Any]] = {}
+        self._is_image_column = is_image_column
         self._sort_key_default: SortKey = "str"
         self._sort_key_cols: dict[int, SortKey] = {}
         self.set_sort_key_rules(sort_key)
@@ -297,6 +302,14 @@ class TableDataModel:
 
     def extract_sort_value(self, raw_val: Any, col: int) -> Any:
         """Convert a cell value into a normalized, comparable sort key without crashing."""
+        if (
+            self._is_image_column is not None
+            and self._is_image_column(col)
+            and col not in self._sort_key_cols
+            and not callable(self._sort_key_default)
+        ):
+            return extract_image_sort_key(raw_val)
+
         key = self._sort_key_cols.get(col, self._sort_key_default)
 
         if callable(key):

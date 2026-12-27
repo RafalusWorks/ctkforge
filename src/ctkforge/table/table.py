@@ -20,9 +20,12 @@ from ctkforge.table.constants import (
     CELL_HORIZONTAL_PADDING,
     DEFAULT_BORDER_SPACING,
     DEFAULT_HEADER_HEIGHT,
+    DEFAULT_IMAGE_CACHE_SIZE,
     DEFAULT_OVERSCAN_COLS,
     DEFAULT_OVERSCAN_ROWS,
     DEFAULT_ROW_HEIGHT,
+    IMAGE_CELL_VERTICAL_PADDING,
+    IMAGE_LABEL_GAP,
     MIN_HEADER_HEIGHT,
     MIN_ROW_HEIGHT,
     TK_CONTROL_MASK,
@@ -34,8 +37,12 @@ from ctkforge.table.keyboard_router import KeyboardRouter
 from ctkforge.table.scroll_controller import ScrollController
 from ctkforge.table.selection_manager import SelectionManager
 from ctkforge.table.style_resolver import STYLE_OPTIONS, StyleResolver
+from ctkforge.table.thumbnail_cache import ThumbnailCache, resolve_image_label
 
 __all__ = ["CTkTable"]
+
+type ColumnType = Literal["text", "image"]
+_VALID_COLUMN_TYPES: Final[frozenset[str]] = frozenset({"text", "image"})
 
 _REDRAW_OPTIONS: Final[frozenset[str]] = frozenset(
     {
@@ -51,6 +58,7 @@ _REDRAW_OPTIONS: Final[frozenset[str]] = frozenset(
         "border_spacing",
         "sort_key",
         "formatters",
+        "column_types",
     }
 )
 
@@ -114,6 +122,10 @@ class CTkTable(ctk.CTkFrame):
         on_cell_edit: Callable[[int, int, Any, Any], None] | None = None,
         # Cell Presentation & Formatting
         formatters: Callable[[Any], Any] | dict[int | str, Callable[[Any], Any]] | None = None,
+        # Column Types & Double-Click Hook
+        column_types: ColumnType | dict[int | str, ColumnType] = "text",
+        image_cache_size: int = DEFAULT_IMAGE_CACHE_SIZE,
+        on_cell_double_click: Callable[[int, int], None] | None = None,
         **kwargs: Any,
     ) -> None:
         """Create a virtualized data table widget with headers, scrolling, selection, and cell editing."""
@@ -172,11 +184,19 @@ class CTkTable(ctk.CTkFrame):
             apply_font_scaling=self._apply_font_scaling,
         )
 
+        # Column type rules (initialized before data model and layout manager)
+        self._column_types_default: ColumnType = "text"
+        self._column_types_cols: dict[int, ColumnType] = {}
+        self._raw_column_types: ColumnType | dict[int | str, ColumnType] = column_types
+        self._set_column_types_rules(column_types)
+        self.on_cell_double_click: Callable[[int, int], None] | None = on_cell_double_click
+
         # Core Collaborator Engines
         self._raw_sort_key = sort_key
         self._data_model = TableDataModel(
             values=values,
             sort_key=self._normalize_sort_key_for_model(sort_key),
+            is_image_column=self._is_image_column,
         )
 
         # Value formatting rules
@@ -200,6 +220,7 @@ class CTkTable(ctk.CTkFrame):
             on_layout_changed=self._redraw,
             is_column_sortable=lambda c: self.is_column_sortable(c),
             format_cell=self._format_cell,
+            is_image_column=self._is_image_column,
         )
 
         # Editing rules
@@ -216,6 +237,9 @@ class CTkTable(ctk.CTkFrame):
 
         # Grid, header and body canvases, scrollbars, and corner fillers
         self._create_widgets()
+
+        # Bounded LRU cache for scaled image-column thumbnails
+        self._thumbnail_cache = ThumbnailCache(master=self._table_canvas, max_size=image_cache_size)
 
         # Scroll position, mouse wheel, and scrollbar handling
         self._scroll_controller = self._create_scroll_controller()
@@ -318,6 +342,7 @@ class CTkTable(ctk.CTkFrame):
             clear_sort=self.clear_sort,
             redraw_header=self._redraw_header,
             redraw=self._redraw,
+            is_image_column=self._is_image_column,
         )
 
     # -------------------------------------------------------------------------
@@ -352,6 +377,7 @@ class CTkTable(ctk.CTkFrame):
     def _re_normalize_scoped_attributes(self) -> None:
         """Re-normalize active scoped attribute dictionaries whenever headers change."""
         self._layout_mgr.reapply_show_columns_rules()
+        self._set_column_types_rules(self._raw_column_types)
         self._set_formatter_rules(self._raw_formatters)
         self._set_editable_rules(self._raw_editable)
         self._header_controller.reapply_sortable_rules()
@@ -377,6 +403,7 @@ class CTkTable(ctk.CTkFrame):
     def _set_scaling(self, *args: Any, **kwargs: Any) -> None:
         """Update font scaling, layout positions, and repaint when the display scale changes."""
         super()._set_scaling(*args, **kwargs)
+        self._thumbnail_cache.clear()
         self._style.update_fonts()
         self._re_grid_components()
         self._redraw()
@@ -504,9 +531,38 @@ class CTkTable(ctk.CTkFrame):
         """Return whether a column has a custom formatter assigned."""
         return col in self._formatter_cols or self._formatter_default is not None
 
+    @staticmethod
+    def _normalize_column_type(value: Any) -> ColumnType:
+        """Validate and normalize a column type name."""
+        if isinstance(value, str):
+            normalized = value.lower().strip()
+            if normalized in _VALID_COLUMN_TYPES:
+                return normalized  # type: ignore[return-value]
+        expected = ", ".join(sorted(_VALID_COLUMN_TYPES))
+        raise ValueError(f"Invalid column type {value!r}; expected one of: {expected}")
+
+    def _set_column_types_rules(self, column_types: ColumnType | dict[int | str, ColumnType]) -> None:
+        """Update column type rules, keeping the baseline when a dict omits 'default'."""
+        self._raw_column_types = column_types
+        if isinstance(column_types, dict):
+            default_val, resolved = self._style.normalize_scoped_dict(column_types)
+            if default_val is not None:
+                self._column_types_default = self._normalize_column_type(default_val)
+            for col_idx, col_type in resolved.items():
+                self._column_types_cols[col_idx] = self._normalize_column_type(col_type)
+        else:
+            self._column_types_default = self._normalize_column_type(column_types)
+            self._column_types_cols.clear()
+
+    def _is_image_column(self, col: int) -> bool:
+        """Return whether the given logical column is configured to display images."""
+        return self._column_types_cols.get(col, self._column_types_default) == "image"
+
     def _format_cell(self, col: int, value: Any) -> str:
         """Transform a raw cell value using the column's formatter, falling back to str()."""
         formatter = self._formatter_cols.get(col, self._formatter_default)
+        if self._is_image_column(col):
+            return resolve_image_label(value, formatter)
         if formatter is not None:
             try:
                 res = formatter(value)
@@ -537,6 +593,8 @@ class CTkTable(ctk.CTkFrame):
 
     def _is_column_editable(self, col: int) -> bool:
         """Check whether users are allowed to edit cells in this column."""
+        if self._is_image_column(col):
+            return False
         if col in self._editable_cols:
             return self._editable_cols[col]
         if self._has_formatter(col):
@@ -669,14 +727,18 @@ class CTkTable(ctk.CTkFrame):
         self._redraw()
 
     def _on_body_double_click(self, event: Any) -> None:
-        """Open the cell editor when the user double-clicks a cell."""
+        """Open the cell editor for editable cells or fire on_cell_double_click for read-only cells."""
         self._commit_edit()
-        if not self._has_editable_cells():
+        cell = self._get_cell_at(event.x, event.y)
+        if cell is None:
             return
 
-        cell = self._get_cell_at(event.x, event.y)
-        if cell is not None:
-            self._start_editing(cell[0], cell[1])
+        display_row, col = cell
+        if self._is_column_editable(col):
+            self._start_editing(display_row, col)
+        elif self.on_cell_double_click is not None:
+            row_id = self._data_model.get_row_id(display_row)
+            self.on_cell_double_click(row_id, col)
 
     def _notify_command(self) -> None:
         """Fire the user-provided selection callback with current selected items."""
@@ -825,6 +887,10 @@ class CTkTable(ctk.CTkFrame):
             visible_cols=visible_cols,
             resolve_color=self._style.resolve_color,
             format_cell=self._format_cell,
+            is_image_column=self._is_image_column,
+            thumbnail_cache=self._thumbnail_cache,
+            scaled_image_v_padding=scale(self, IMAGE_CELL_VERTICAL_PADDING),
+            scaled_image_label_gap=scale(self, IMAGE_LABEL_GAP),
         )
 
         # Synchronize scrollbars
@@ -902,6 +968,12 @@ class CTkTable(ctk.CTkFrame):
     # -------------------------------------------------------------------------
     # Public Clipboard & Data Manipulation API
     # -------------------------------------------------------------------------
+
+    def clear_image_cache(self, redraw: bool = True) -> None:
+        """Clear all cached thumbnails so images reload from disk on the next redraw."""
+        self._thumbnail_cache.clear()
+        if redraw:
+            self._redraw()
 
     def copy_selection(self) -> str:
         """Copy selected rows or cells to the system clipboard as TSV."""
@@ -1254,6 +1326,9 @@ class CTkTable(ctk.CTkFrame):
             "header_height": lambda: self._header_height,
             "border_spacing": lambda: self._border_spacing,
             "formatters": self._get_formatters_setting,
+            "column_types": self._get_column_types_setting,
+            "image_cache_size": lambda: self._thumbnail_cache.max_size,
+            "on_cell_double_click": lambda: self.on_cell_double_click,
             "command": lambda: self.command,
         }
 
@@ -1269,6 +1344,8 @@ class CTkTable(ctk.CTkFrame):
             "show_headers": self._configure_show_headers,
             "show_columns": self._configure_show_columns,
             "column_widths": self._configure_column_widths,
+            "column_types": self._configure_column_types,
+            "image_cache_size": self._configure_image_cache_size,
             "editable": self._configure_editable,
             "formatters": self._configure_formatters,
             "header_sortable": self._configure_header_sortable,
@@ -1280,6 +1357,7 @@ class CTkTable(ctk.CTkFrame):
             "border_spacing": self._configure_border_spacing,
             "sort_key": self._configure_sort_key,
             "on_cell_edit": self._configure_on_cell_edit,
+            "on_cell_double_click": self._configure_on_cell_double_click,
             "command": self._configure_command,
         }
 
@@ -1356,9 +1434,35 @@ class CTkTable(ctk.CTkFrame):
         """Turn the Ctrl+C copy shortcut on or off."""
         self._copyable = bool(copyable)
 
+    def _get_column_types_setting(self) -> ColumnType | dict[int | str, ColumnType]:
+        """Return column type rules as a single type name or a per-column dict with a 'default' entry."""
+        if not self._column_types_cols:
+            return self._column_types_default
+        rules: dict[int | str, ColumnType] = dict(self._column_types_cols)
+        rules["default"] = self._column_types_default
+        return rules
+
+    def _configure_column_types(self, column_types: ColumnType | dict[int | str, ColumnType]) -> None:
+        """Update column types and close any editor opened in a column that became an image column."""
+        self._set_column_types_rules(column_types)
+        active_cell = self._editor.editing_cell
+        if active_cell is not None and self._is_image_column(active_cell[1]):
+            self._cancel_edit()
+
+    def _configure_image_cache_size(self, cache_size: int) -> None:
+        """Change the maximum number of thumbnails held in memory."""
+        self._thumbnail_cache.set_max_size(cache_size)
+
+    def _configure_on_cell_double_click(self, callback: Callable[[int, int], None] | None) -> None:
+        """Set the function called when a non-editable cell is double-clicked."""
+        self.on_cell_double_click = callback
+
     def _configure_row_height(self, row_height: int) -> None:
-        """Set the body row height, never below the minimum."""
-        self._row_height = max(MIN_ROW_HEIGHT, int(row_height))
+        """Set the body row height, never below the minimum, and drop cached thumbnails if it changed."""
+        new_height = max(MIN_ROW_HEIGHT, int(row_height))
+        if new_height != self._row_height:
+            self._row_height = new_height
+            self._thumbnail_cache.clear()
 
     def _configure_header_height(self, header_height: int) -> None:
         """Set the header bar height, never below the minimum."""
