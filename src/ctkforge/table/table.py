@@ -26,7 +26,11 @@ from ctkforge.table.constants import (
     DEFAULT_ROW_HEIGHT,
     DEFAULT_TABLE_HEIGHT,
     DEFAULT_TABLE_WIDTH,
+    IMAGE_ACTION_ICON_GAP,
     IMAGE_CELL_VERTICAL_PADDING,
+    IMAGE_CHECKBOX_GAP,
+    IMAGE_CHECKBOX_HIT_PADDING,
+    IMAGE_CHECKBOX_SIZE,
     IMAGE_LABEL_GAP,
     MIN_HEADER_HEIGHT,
     MIN_ROW_HEIGHT,
@@ -39,7 +43,7 @@ from ctkforge.table.keyboard_router import KeyboardRouter
 from ctkforge.table.scroll_controller import ScrollController
 from ctkforge.table.selection_manager import SelectionManager
 from ctkforge.table.style_resolver import STYLE_OPTIONS, StyleResolver
-from ctkforge.table.thumbnail_cache import ThumbnailCache, resolve_image_label
+from ctkforge.table.thumbnail_cache import ThumbnailCache, parse_image_cell, resolve_image_label
 
 __all__ = ["CTkTable"]
 
@@ -61,6 +65,9 @@ _REDRAW_OPTIONS: Final[frozenset[str]] = frozenset(
         "sort_key",
         "formatters",
         "column_types",
+        "image_checkboxes",
+        "image_expand_button",
+        "image_remove_button",
     }
 )
 
@@ -127,6 +134,12 @@ class CTkTable(ctk.CTkFrame):
         # Column Types & Double-Click Hook
         column_types: ColumnType | dict[int | str, ColumnType] = "text",
         image_cache_size: int = DEFAULT_IMAGE_CACHE_SIZE,
+        image_checkboxes: bool = False,
+        on_image_check: Callable[[int, int, bool], None] | None = None,
+        image_expand_button: bool = False,
+        image_remove_button: bool = False,
+        on_image_expand: Callable[[int, int], None] | None = None,
+        on_image_remove: Callable[[int, int], None] | None = None,
         on_cell_double_click: Callable[[int, int], None] | None = None,
         **kwargs: Any,
     ) -> None:
@@ -191,6 +204,12 @@ class CTkTable(ctk.CTkFrame):
         self._column_types_cols: dict[int, ColumnType] = {}
         self._raw_column_types: ColumnType | dict[int | str, ColumnType] = column_types
         self._set_column_types_rules(column_types)
+        self._image_checkboxes: bool = bool(image_checkboxes)
+        self.on_image_check: Callable[[int, int, bool], None] | None = on_image_check
+        self._image_expand_button: bool = bool(image_expand_button)
+        self._image_remove_button: bool = bool(image_remove_button)
+        self.on_image_expand: Callable[[int, int], None] | None = on_image_expand
+        self.on_image_remove: Callable[[int, int], None] | None = on_image_remove
         self.on_cell_double_click: Callable[[int, int], None] | None = on_cell_double_click
 
         # Core Collaborator Engines
@@ -707,11 +726,118 @@ class CTkTable(ctk.CTkFrame):
             return (row, visible_cols[v_idx])
         return None
 
+    def _hit_test_image_checkbox(self, pixel_x: float, pixel_y: float) -> tuple[int, int] | None:
+        """Return (display_row, col) when a pointer position hits a visible image checkbox."""
+        if not self._image_checkboxes:
+            return None
+
+        cell = self._get_cell_at(pixel_x, pixel_y)
+        if cell is None:
+            return None
+
+        display_row, col = cell
+        if not self._is_image_column(col):
+            return None
+
+        try:
+            raw_val = self._data_model.get_cell(display_row, col)
+        except IndexError:
+            return None
+        if parse_image_cell(raw_val)[0] is None:
+            return None
+
+        visible_cols = self._layout_mgr.get_visible_columns()
+        if col not in visible_cols:
+            return None
+        _, col_offsets = self._layout_mgr.calculate_geometry(self._table_canvas.winfo_width())
+        v_idx = visible_cols.index(col)
+        x_left = col_offsets[v_idx] - self._scroll_controller.scroll_x
+        y_top = display_row * self._get_scaled_row_height() - self._scroll_controller.scroll_y
+
+        box_x1, box_y1, box_x2, box_y2 = TableRenderer.get_image_checkbox_rect(
+            x_left,
+            y_top,
+            scale(self, CELL_HORIZONTAL_PADDING),
+            scale(self, IMAGE_CELL_VERTICAL_PADDING),
+            scale(self, IMAGE_CHECKBOX_SIZE),
+        )
+        pad = scale(self, IMAGE_CHECKBOX_HIT_PADDING)
+        if (box_x1 - pad) <= pixel_x <= (box_x2 + pad) and (box_y1 - pad) <= pixel_y <= (box_y2 + pad):
+            return (display_row, col)
+        return None
+
+    def _has_image_top_strip(self) -> bool:
+        """Return whether image cells currently reserve the top strip for controls."""
+        return self._image_checkboxes or self._image_expand_button or self._image_remove_button
+
+    def _hit_test_image_action(self, pixel_x: float, pixel_y: float) -> tuple[str, int, int] | None:
+        """Return (action_name, display_row, col) when a pointer hits an upper-right image icon."""
+        if not (self._image_expand_button or self._image_remove_button):
+            return None
+
+        cell = self._get_cell_at(pixel_x, pixel_y)
+        if cell is None:
+            return None
+
+        display_row, col = cell
+        if not self._is_image_column(col):
+            return None
+
+        try:
+            raw_val = self._data_model.get_cell(display_row, col)
+        except IndexError:
+            return None
+        if parse_image_cell(raw_val)[0] is None:
+            return None
+
+        visible_cols = self._layout_mgr.get_visible_columns()
+        if col not in visible_cols:
+            return None
+        _, col_offsets = self._layout_mgr.calculate_geometry(self._table_canvas.winfo_width())
+        v_idx = visible_cols.index(col)
+        x_right = col_offsets[v_idx + 1] - self._scroll_controller.scroll_x
+        y_top = display_row * self._get_scaled_row_height() - self._scroll_controller.scroll_y
+
+        action_rects = TableRenderer.get_image_action_rects(
+            x_right,
+            y_top,
+            scale(self, CELL_HORIZONTAL_PADDING),
+            scale(self, IMAGE_CELL_VERTICAL_PADDING),
+            scale(self, IMAGE_CHECKBOX_SIZE),
+            scale(self, IMAGE_ACTION_ICON_GAP),
+            has_expand=self._image_expand_button,
+            has_remove=self._image_remove_button,
+        )
+        pad = scale(self, IMAGE_CHECKBOX_HIT_PADDING)
+        for action_name, (bx1, by1, bx2, by2) in action_rects.items():
+            if (bx1 - pad) <= pixel_x <= (bx2 + pad) and (by1 - pad) <= pixel_y <= (by2 + pad):
+                return (action_name, display_row, col)
+        return None
+
     def _on_body_click(self, event: Any) -> None:
-        """Select the clicked row or cell and move keyboard focus to it."""
+        """Handle image checkbox/action clicks, or select the clicked row or cell."""
         self._commit_edit()
         with suppress(tk.TclError):
             self._table_canvas.focus_set()
+
+        checkbox_hit = self._hit_test_image_checkbox(event.x, event.y)
+        if checkbox_hit is not None:
+            hit_row, hit_col = checkbox_hit
+            new_state, row_id = self._data_model.toggle_cell_checked(hit_row, hit_col)
+            if self.on_image_check is not None:
+                self.on_image_check(row_id, hit_col, new_state)
+            self._redraw()
+            return
+
+        action_hit = self._hit_test_image_action(event.x, event.y)
+        if action_hit is not None:
+            action_name, hit_row, hit_col = action_hit
+            row_id = self._data_model.get_row_id(hit_row)
+            if action_name == "expand" and self.on_image_expand is not None:
+                self.on_image_expand(row_id, hit_col)
+            elif action_name == "remove" and self.on_image_remove is not None:
+                self.on_image_remove(row_id, hit_col)
+            return
 
         if self._selection_manager.mode == "none":
             return
@@ -731,6 +857,12 @@ class CTkTable(ctk.CTkFrame):
     def _on_body_double_click(self, event: Any) -> None:
         """Open the cell editor for editable cells or fire on_cell_double_click for read-only cells."""
         self._commit_edit()
+        if (
+            self._hit_test_image_checkbox(event.x, event.y) is not None
+            or self._hit_test_image_action(event.x, event.y) is not None
+        ):
+            return
+
         cell = self._get_cell_at(event.x, event.y)
         if cell is None:
             return
@@ -893,6 +1025,12 @@ class CTkTable(ctk.CTkFrame):
             thumbnail_cache=self._thumbnail_cache,
             scaled_image_v_padding=scale(self, IMAGE_CELL_VERTICAL_PADDING),
             scaled_image_label_gap=scale(self, IMAGE_LABEL_GAP),
+            show_image_checkboxes=self._image_checkboxes,
+            show_image_expand=self._image_expand_button,
+            show_image_remove=self._image_remove_button,
+            scaled_checkbox_size=scale(self, IMAGE_CHECKBOX_SIZE),
+            scaled_checkbox_gap=scale(self, IMAGE_CHECKBOX_GAP),
+            scaled_action_gap=scale(self, IMAGE_ACTION_ICON_GAP),
         )
 
         # Synchronize scrollbars
@@ -974,6 +1112,41 @@ class CTkTable(ctk.CTkFrame):
     def clear_image_cache(self, redraw: bool = True) -> None:
         """Clear all cached thumbnails so images reload from disk on the next redraw."""
         self._thumbnail_cache.clear()
+        if redraw:
+            self._redraw()
+
+    def get_checked_cells(self) -> list[tuple[int, int]]:
+        """Return checked (display_row, col) coordinates in current visual order."""
+        return self._data_model.get_checked_cells()
+
+    def is_cell_checked(self, row_index: int, col_index: int | str) -> bool:
+        """Return whether the specified cell's checkbox is checked."""
+        c = self._style.resolve_col_index(col_index)
+        if c is None:
+            raise IndexError(f"Column '{col_index}' not found")
+        return self._data_model.is_cell_checked(row_index, c)
+
+    def set_cell_checked(
+        self,
+        row_index: int,
+        col_index: int | str,
+        checked: bool,
+        notify: bool = False,
+        redraw: bool = True,
+    ) -> None:
+        """Set whether a specific cell's checkbox is checked."""
+        c = self._style.resolve_col_index(col_index)
+        if c is None:
+            raise IndexError(f"Column '{col_index}' not found")
+        row_id = self._data_model.set_cell_checked(row_index, c, bool(checked))
+        if notify and self.on_image_check is not None:
+            self.on_image_check(row_id, c, bool(checked))
+        if redraw:
+            self._redraw()
+
+    def clear_checked_cells(self, redraw: bool = True) -> None:
+        """Uncheck all image checkboxes across the table."""
+        self._data_model.clear_checked_cells()
         if redraw:
             self._redraw()
 
@@ -1330,6 +1503,12 @@ class CTkTable(ctk.CTkFrame):
             "formatters": self._get_formatters_setting,
             "column_types": self._get_column_types_setting,
             "image_cache_size": lambda: self._thumbnail_cache.max_size,
+            "image_checkboxes": lambda: self._image_checkboxes,
+            "on_image_check": lambda: self.on_image_check,
+            "image_expand_button": lambda: self._image_expand_button,
+            "image_remove_button": lambda: self._image_remove_button,
+            "on_image_expand": lambda: self.on_image_expand,
+            "on_image_remove": lambda: self.on_image_remove,
             "on_cell_double_click": lambda: self.on_cell_double_click,
             "command": lambda: self.command,
         }
@@ -1348,6 +1527,12 @@ class CTkTable(ctk.CTkFrame):
             "column_widths": self._configure_column_widths,
             "column_types": self._configure_column_types,
             "image_cache_size": self._configure_image_cache_size,
+            "image_checkboxes": self._configure_image_checkboxes,
+            "on_image_check": self._configure_on_image_check,
+            "image_expand_button": self._configure_image_expand_button,
+            "image_remove_button": self._configure_image_remove_button,
+            "on_image_expand": self._configure_on_image_expand,
+            "on_image_remove": self._configure_on_image_remove,
             "editable": self._configure_editable,
             "formatters": self._configure_formatters,
             "header_sortable": self._configure_header_sortable,
@@ -1454,6 +1639,39 @@ class CTkTable(ctk.CTkFrame):
     def _configure_image_cache_size(self, cache_size: int) -> None:
         """Change the maximum number of thumbnails held in memory."""
         self._thumbnail_cache.set_max_size(cache_size)
+
+    def _configure_image_checkboxes(self, enabled: bool) -> None:
+        """Toggle image checkboxes and clear cached thumbnails if top-strip reservation changes."""
+        had_strip = self._has_image_top_strip()
+        self._image_checkboxes = bool(enabled)
+        if self._has_image_top_strip() != had_strip:
+            self._thumbnail_cache.clear()
+
+    def _configure_on_image_check(self, callback: Callable[[int, int, bool], None] | None) -> None:
+        """Set the function called when a user toggles an image checkbox."""
+        self.on_image_check = callback
+
+    def _configure_image_expand_button(self, enabled: bool) -> None:
+        """Toggle the upper-right expand icon and clear thumbnails if strip height changes."""
+        had_strip = self._has_image_top_strip()
+        self._image_expand_button = bool(enabled)
+        if self._has_image_top_strip() != had_strip:
+            self._thumbnail_cache.clear()
+
+    def _configure_image_remove_button(self, enabled: bool) -> None:
+        """Toggle the upper-right remove icon and clear thumbnails if strip height changes."""
+        had_strip = self._has_image_top_strip()
+        self._image_remove_button = bool(enabled)
+        if self._has_image_top_strip() != had_strip:
+            self._thumbnail_cache.clear()
+
+    def _configure_on_image_expand(self, callback: Callable[[int, int], None] | None) -> None:
+        """Set the function called when a user clicks the image expand icon."""
+        self.on_image_expand = callback
+
+    def _configure_on_image_remove(self, callback: Callable[[int, int], None] | None) -> None:
+        """Set the function called when a user clicks the image remove icon."""
+        self.on_image_remove = callback
 
     def _configure_on_cell_double_click(self, callback: Callable[[int, int], None] | None) -> None:
         """Set the function called when a non-editable cell is double-clicked."""

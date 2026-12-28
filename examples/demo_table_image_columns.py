@@ -67,12 +67,56 @@ def main() -> None:
     label_mode.set("File Name")
     label_mode.pack(side="left")
 
-    status_var = ctk.StringVar(value="Double-click any cell in Photo, Category, or File Size to trigger callback.")
+    status_var = ctk.StringVar(value="Checked: 0 image(s) — tick upper-left boxes or double-click a read-only cell.")
+
+    def _on_image_check(_row_id: int, _col: int, _checked: bool) -> None:
+        """Update the status bar with the current number of checked images."""
+        count = len(table.get_checked_cells())
+        status_var.set(f"Checked: {count} image(s)")
+
+    def _clear_checks() -> None:
+        """Uncheck all image checkboxes and refresh the status bar."""
+        table.clear_checked_cells()
+        status_var.set("Checked: 0 image(s)")
+
+    def _on_expand_image(row_id: int, _col: int) -> None:
+        """Open a simple modal window displaying the clicked image at a larger size."""
+        record = table.get_row_by_id(row_id)
+        photo_val = record[0]
+        photo_path = photo_val[0] if isinstance(photo_val, tuple) else photo_val
+        path = Path(photo_path) if photo_path else None
+
+        dialog = ctk.CTkToplevel(app)
+        dialog.title(path.name if path is not None else "Image")
+        dialog.geometry("700x480")
+        dialog.transient(app)
+        dialog.grab_set()
+
+        if path is None or not path.is_file():
+            ctk.CTkLabel(dialog, text=f"File missing: {path.name if path else ''}").pack(expand=True)
+            return
+
+        with Image.open(path) as img:
+            prepared = ImageOps.exif_transpose(img).copy()
+            prepared.thumbnail((640, 420), Image.Resampling.LANCZOS)
+            size = prepared.size
+        modal_img = ctk.CTkImage(light_image=prepared, dark_image=prepared, size=size)
+        img_label = ctk.CTkLabel(dialog, text="", image=modal_img)
+        img_label.pack(expand=True, padx=16, pady=16)
+
+    def _on_remove_image(row_id: int, _col: int) -> None:
+        """Remove the clicked record from the table and refresh the status bar."""
+        display_row = table.get_display_row(row_id)
+        table.delete_rows(display_row)
+        count = len(table.get_checked_cells())
+        status_var.set(f"Removed row_id={row_id} — Checked: {count} image(s)")
 
     def _on_double_click(row_id: int, col: int) -> None:
         """Show the permanent row ID and column index when a read-only cell is double-clicked."""
         record = table.get_row_by_id(row_id)
         status_var.set(f"Double-clicked row_id={row_id}, col={col} ({record[1]})")
+
+    ctk.CTkButton(top_bar, text="Clear Checks", width=110, command=_clear_checks).pack(side="left", padx=(10, 0))
 
     def _toggle_mode(value: str) -> None:
         """Switch between Dark and Light appearance modes."""
@@ -82,16 +126,20 @@ def main() -> None:
     mode_switch.set("Dark")
     mode_switch.pack(side="right")
 
+    # Main split area: table takes all extra width, preview panel stays fixed at 280 px.
     content = ctk.CTkFrame(app, fg_color="transparent")
     content.pack(fill="both", expand=True, padx=16, pady=6)
-    content.grid_columnconfigure(0, weight=3)
-    content.grid_columnconfigure(1, weight=1)
+    content.grid_columnconfigure(0, weight=1)
+    content.grid_columnconfigure(1, weight=0, minsize=280)
     content.grid_rowconfigure(0, weight=1)
 
-    preview_frame = ctk.CTkFrame(content, width=280)
-    preview_frame.grid(row=0, column=1, sticky="nsew", padx=(12, 0))
-    preview_frame.grid_propagate(False)
+    # Side panel locked to 280x360, pinned top-right so it never stretches with the window.
+    preview_frame = ctk.CTkFrame(content, width=280, height=300)
+    preview_frame.grid(row=0, column=1, sticky="n", padx=(12, 0))
+    # Prevent the panel from resizing to fit its packed child widgets.
+    preview_frame.pack_propagate(False)
 
+    # Header, image/placeholder area, and caption stacked top to bottom.
     ctk.CTkLabel(preview_frame, text="Preview", font=ctk.CTkFont(size=15, weight="bold")).pack(
         anchor="w", padx=14, pady=(14, 6)
     )
@@ -128,7 +176,8 @@ def main() -> None:
 
         with Image.open(path) as img:
             prepared = ImageOps.exif_transpose(img).copy()
-            prepared.thumbnail((300, 300), Image.Resampling.LANCZOS)
+            # Fit within the 280 px panel minus 14 px padding on each side.
+            prepared.thumbnail((252, 252), Image.Resampling.LANCZOS)
             size = prepared.size
         ctk_img = ctk.CTkImage(light_image=prepared, dark_image=prepared, size=size)
         preview_image_label.configure(image=ctk_img, text="")
@@ -141,12 +190,18 @@ def main() -> None:
         values=_build_rows(),
         column_types={"Photo": "image"},
         column_widths={"default": "auto", "Photo": 160, "Category": 110, "File Size": 100},
-        row_height=110,
+        row_height=130,
+        image_checkboxes=True,
+        image_expand_button=True,
+        image_remove_button=True,
         alternate_row_color=("gray92", "gray16"),
         justify={"default": "left", "Category": "center", "File Size": "center"},
         header_alignment="center",
         editable={"Notes": True},
         command=_update_preview,
+        on_image_check=_on_image_check,
+        on_image_expand=_on_expand_image,
+        on_image_remove=_on_remove_image,
         on_cell_double_click=_on_double_click,
     )
     table.grid(row=0, column=0, sticky="nsew")

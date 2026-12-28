@@ -447,11 +447,14 @@ Mark columns as `"image"` with `column_types` to display thumbnails stacked abov
 * **Cell Values**: Pass `str | Path` (displays the file name), `(path, label)` (`""` hides the label while keeping thumbnails aligned at the top), or `None` / `""` for a blank cell. Missing or unreadable files show a bundled broken-image placeholder.
 * **Dynamic Labels**: Use `set_column_formatter(...)` to switch labels without reloading thumbnails. On image columns, formatters receive the extracted path.
 * **Double-Click & Selection**: Single-click uses the standard `command` callback. Mouse double-click on any non-editable cell (including image cells) calls `on_cell_double_click(row_id, col)`.
+* **Checkboxes**: Set `image_checkboxes=True` to show a clickable square in the upper-left corner above each non-blank thumbnail (including missing-image placeholders). Clicking the checkbox toggles it and calls `on_image_check(row_id, col, checked)` without changing selection; clicking the image or label selects normally. Read or reset marks with `get_checked_cells()`, `is_cell_checked()`, `set_cell_checked()`, and `clear_checked_cells()`.
+* **Action Icons**: Set `image_expand_button=True` (`⤢`) and/or `image_remove_button=True` (`×`) to show right-aligned mini icons in the upper-right corner above each non-blank thumbnail. When `image_remove_button` is `False`, the expand icon moves into the far-right corner. Clicking either icon fires `on_image_expand(row_id, col)` or `on_image_remove(row_id, col)` without changing selection or toggling checkboxes.
 * **Clipboard**: When `copyable=True`, `Ctrl+C` and `copy_selection()` copy each image column's visible label text (file name, custom label, formatter output, or `""` for blank cells).
 * **Sorting**: Defaults to case-insensitive file name; override with `sort_key` when needed.
 * **Cache Refresh**: Call `table.clear_image_cache()` after overwriting image files on disk.
 
 ```python
+# Image column showing all cell value forms and a double-click callback.
 from pathlib import Path
 from ctkforge import CTkTable
 

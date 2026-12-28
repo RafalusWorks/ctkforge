@@ -119,6 +119,12 @@ CTkTable(
     # Column Types & Double-Click Hook
     column_types: ColumnType | dict[int | str, ColumnType] = "text",
     image_cache_size: int = 256,
+    image_checkboxes: bool = False,
+    on_image_check: Callable[[int, int, bool], None] | None = None,
+    image_expand_button: bool = False,
+    image_remove_button: bool = False,
+    on_image_expand: Callable[[int, int], None] | None = None,
+    on_image_remove: Callable[[int, int], None] | None = None,
     on_cell_double_click: Callable[[int, int], None] | None = None,
     **kwargs: Any,
 )
@@ -172,6 +178,9 @@ Additional `**kwargs` are forwarded to `ctk.CTkFrame`.
 | `alternate_row_color` | `str \| tuple[str, str] \| None` | `None` | Odd row background color for opt-in zebra striping (single color or `(light, dark)` tuple, e.g. `("gray92", "gray14")`). Defaults to `None` (matches `row_color`, no striping). |
 | `column_types` | `str \| dict[int \| str, str]` | `"text"` | *(Scoped Attribute)* Sets each column's cell type (`"text"` or `"image"`). Accepts a single type name (e.g. `"image"`) or a dict keyed by index or header title (e.g. `{"Photo": "image"}`, with unmentioned columns falling back to `"default"` or `"text"`). Image columns are read-only thumbnail cells accepting `str \| Path`, `(path, label)` tuples (`""` hides the label), or `None` / `""` for a blank cell; unspecified widths default to `120` logical pixels, divider dragging and auto-fit are locked, and sorting defaults to case-insensitive file name. |
 | `image_cache_size` | `int` | `256` | Maximum number of scaled thumbnails kept in memory (minimum 1). |
+| `image_checkboxes` | `bool` | `False` | Draws a clickable checkbox in the upper-left corner above each non-blank image cell. Defaults to `False`. |
+| `image_expand_button` | `bool` | `False` | Draws a clickable expand icon (`⤢`) in the upper-right corner above each non-blank image cell. Moves to the far-right corner when `image_remove_button` is `False`, or sits left of the remove icon when both are enabled. Defaults to `False`. |
+| `image_remove_button` | `bool` | `False` | Draws a clickable remove icon (`×`) in the upper-right corner above each non-blank image cell. Defaults to `False`. |
 
 ### Selection & Interaction
 
@@ -182,6 +191,9 @@ Additional `**kwargs` are forwarded to `ctk.CTkFrame`.
 | `selected_color` | `str \| tuple[str, str] \| None` | `None` | Highlight fill color for selected items (single color or `(light, dark)` tuple). Defaults to active theme button color. |
 | `selected_text_color` | `str \| tuple[str, str] \| None` | `None` | Text color for selected items (single color or `(light, dark)` tuple). Defaults to active theme button text color. |
 | `command` | `Callable \| None` | `None` | Callback fired whenever selection changes: `def on_select(items): ...`. Passes `list[int]` of `display_row` indexes when `selection_target="row"`, or `list[tuple[int, int]]` of `(display_row, col)` coordinates when `selection_target="cell"`. |
+| `on_image_check` | `Callable[[int, int, bool], None] \| None` | `None` | Callback fired when a user clicks an image checkbox: `def on_check(row_id, col, checked): ...`. `row_id` is `CTkTable`'s internal row identifier. |
+| `on_image_expand` | `Callable[[int, int], None] \| None` | `None` | Callback fired when a user clicks the upper-right expand icon (`⤢`): `def on_expand(row_id, col): ...`. `row_id` is `CTkTable`'s internal row identifier. |
+| `on_image_remove` | `Callable[[int, int], None] \| None` | `None` | Callback fired when a user clicks the upper-right remove icon (`×`): `def on_remove(row_id, col): ...`. `row_id` is `CTkTable`'s internal row identifier. |
 | `on_cell_double_click` | `Callable[[int, int], None] \| None` | `None` | Callback fired on mouse double-click of any non-editable cell (including image columns): `def on_double_click(row_id, col): ...`. `row_id` is `CTkTable`'s internal row identifier, not a database primary key. |
 | `copyable` | `bool` | `False` | Master toggle for interactive `Ctrl+C` clipboard copying. Disabled by default. Copies only visible text: formatted text for formatted columns, and label text for image columns. |
 
@@ -199,6 +211,9 @@ Additional `**kwargs` are forwarded to `ctk.CTkFrame`.
 | :--- | :--- |
 | `command` | `display_row` (`list[int]` in `"row"` mode, `list[tuple[int, int]]` of `(display_row, col)` in `"cell"` mode) |
 | `on_cell_edit` | Internal `row_id` (`row_id, col, old_val, new_val`) |
+| `on_image_check` | Internal `row_id` (`row_id, col, checked`) |
+| `on_image_expand` | Internal `row_id` (`row_id, col`) |
+| `on_image_remove` | Internal `row_id` (`row_id, col`) |
 | `on_cell_double_click` | Internal `row_id` (`row_id, col`) |
 
 
@@ -446,6 +461,30 @@ table.select_all()
 Deselects all rows and cells.
 ```python
 table.clear_selection()
+```
+
+#### `.get_checked_cells() -> list[tuple[int, int]]`
+Returns checked `(display_row, col)` coordinates in current visual order.
+```python
+checked = table.get_checked_cells()
+```
+
+#### `.is_cell_checked(row_index: int, col_index: int | str) -> bool`
+Returns whether the checkbox for a specific cell (by display row and column index or header title) is checked.
+```python
+is_marked = table.is_cell_checked(0, "Photo")
+```
+
+#### `.set_cell_checked(row_index: int, col_index: int | str, checked: bool, notify: bool = False, redraw: bool = True) -> None`
+Sets the checked state for a specific cell's checkbox.
+```python
+table.set_cell_checked(0, "Photo", True)
+```
+
+#### `.clear_checked_cells(redraw: bool = True) -> None`
+Unchecks all image checkboxes across the table.
+```python
+table.clear_checked_cells()
 ```
 
 ---

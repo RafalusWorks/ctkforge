@@ -1723,6 +1723,279 @@ def test_image_columns_sorting_readonly_double_click_and_clipboard(tmp_path: Pat
         root.destroy()
 
 
+def test_image_checkboxes_hit_testing_and_state(tmp_path: Path) -> None:
+    """Verify upper-left image checkboxes toggle only on hitbox clicks and survive sorting."""
+    p_b = tmp_path / "b_img.png"
+    p_a = tmp_path / "a_img.png"
+    p_missing = tmp_path / "missing.png"
+    Image.new("RGB", (60, 60), (40, 120, 220)).save(p_b)
+    Image.new("RGB", (60, 60), (220, 120, 40)).save(p_a)
+
+    check_events: list[tuple[int, int, bool]] = []
+    select_events: list[Any] = []
+    dbl_events: list[tuple[int, int]] = []
+
+    class _Evt:
+        def __init__(self, x: float, y: float, state: int = 0) -> None:
+            self.x = x
+            self.y = y
+            self.state = state
+
+    root = ctk.CTk()
+    root.geometry("600x700+9999+9999")
+    root.deiconify()
+    table = CTkTable(
+        root,
+        width=600,
+        height=650,
+        headers=["Photo", "Notes"],
+        values=[
+            [p_b, "row b"],
+            [p_a, "row a"],
+            [p_missing, "missing"],
+            [None, "blank"],
+        ],
+        column_types={"Photo": "image"},
+        column_widths={"Photo": 160, "Notes": "auto"},
+        row_height=120,
+        image_checkboxes=False,
+        command=lambda items: select_events.append(items),
+        on_image_check=lambda row_id, col, checked: check_events.append((row_id, col, checked)),
+        on_cell_double_click=lambda row_id, col: dbl_events.append((row_id, col)),
+    )
+    try:
+        table.pack(fill="both", expand=True)
+        root.update()
+
+        canvas = table._table_canvas
+        assert len(canvas.find_withtag("image_checkbox")) == 0
+
+        # Clicking the upper-left corner with checkboxes disabled selects normally
+        table._on_body_click(_Evt(12, 12))
+        assert table.get_selected_rows() == [0]
+        assert check_events == []
+        table.clear_selection()
+        select_events.clear()
+
+        # Enabling image_checkboxes clears the thumbnail cache and draws checkboxes on non-blank cells
+        loads_before = table._thumbnail_cache._load_count
+        table.configure(image_checkboxes=True)
+        root.update()
+        assert table._thumbnail_cache._load_count > loads_before
+
+        checkbox_items = canvas.find_withtag("image_checkbox")
+        assert len(checkbox_items) == 3  # valid + valid + missing; blank None cell has none
+
+        # First checkbox sits in the upper-left corner inside horizontal padding
+        first_box = canvas.coords(checkbox_items[0])
+        scaled_pad = scale(table, 8)
+        assert abs(first_box[0] - scaled_pad) <= 1.0
+        assert first_box[0] < 40
+
+        box_cx = (first_box[0] + first_box[2]) / 2
+        box_cy = (first_box[1] + first_box[3]) / 2
+        scaled_row = table._get_scaled_row_height()
+
+        # Clicking checkbox toggles state without changing selection or firing command
+        row_id_0 = table.get_row_id(0)
+        table._on_body_click(_Evt(box_cx, box_cy))
+        assert table.is_cell_checked(0, "Photo")
+        assert table.get_selected_rows() == []
+        assert select_events == []
+        assert check_events == [(row_id_0, 0, True)]
+        assert len(canvas.find_withtag("image_checkbox_mark")) == 1
+
+        # Missing image row also supports checking
+        row_id_2 = table.get_row_id(2)
+        table._on_body_click(_Evt(box_cx, 2 * scaled_row + box_cy))
+        assert table.is_cell_checked(2, 0)
+        assert check_events[-1] == (row_id_2, 0, True)
+
+        # Clicking checkbox works even when selection_mode is "none"
+        table.configure(selection_mode="none")
+        table._on_body_click(_Evt(box_cx, 2 * scaled_row + box_cy))
+        assert not table.is_cell_checked(2, 0)
+        table._on_body_click(_Evt(box_cx, 2 * scaled_row + box_cy))
+        assert table.is_cell_checked(2, 0)
+        table.configure(selection_mode="single")
+
+        # Clicking thumbnail center selects row and does not toggle checkbox
+        table._on_body_click(_Evt(80, 1 * scaled_row + 65))
+        assert table.get_selected_rows() == [1]
+        assert not table.is_cell_checked(1, 0)
+        assert len(select_events) == 1
+
+        # Double-clicking checkbox is ignored; double-clicking thumbnail fires callback
+        table._on_body_double_click(_Evt(box_cx, box_cy))
+        assert dbl_events == []
+        table._on_body_double_click(_Evt(80, 1 * scaled_row + 65))
+        assert dbl_events == [(table.get_row_id(1), 0)]
+
+        # Checkmarks follow permanent row_id across sorting
+        table.sort_by(0, ascending=True)  # None, a_img, b_img, missing
+        root.update()
+        assert table.get_checked_cells() == [(2, 0), (3, 0)]
+        assert table.is_cell_checked(2, "Photo")
+        assert table.is_cell_checked(3, "Photo")
+
+        # Programmatic setter & clear helpers
+        table.set_cell_checked(1, "Photo", True)
+        assert table.get_checked_cells() == [(1, 0), (2, 0), (3, 0)]
+        table.delete_rows(2)
+        root.update()
+        assert table.get_checked_cells() == [(1, 0), (2, 0)]
+        table.clear_checked_cells()
+        assert table.get_checked_cells() == []
+
+        # Replacing values clears all checked cells
+        table.set_cell_checked(1, 0, True)
+        table.configure(values=[[p_a, "fresh"]])
+        assert table.get_checked_cells() == []
+    finally:
+        table.destroy()
+        root.destroy()
+
+
+def test_image_action_icons_hit_testing_and_callbacks(tmp_path: Path) -> None:
+    """Verify right-aligned upper-right expand/remove icons, independent toggles, and callbacks."""
+    p_b = tmp_path / "b_img.png"
+    p_a = tmp_path / "a_img.png"
+    p_missing = tmp_path / "missing.png"
+    Image.new("RGB", (80, 60), (40, 120, 220)).save(p_b)
+    Image.new("RGB", (80, 60), (220, 120, 40)).save(p_a)
+
+    expand_events: list[tuple[int, int]] = []
+    remove_events: list[tuple[int, int]] = []
+    select_events: list[Any] = []
+    dbl_events: list[tuple[int, int]] = []
+    check_events: list[tuple[int, int, bool]] = []
+
+    class _Evt:
+        def __init__(self, x: float, y: float, state: int = 0) -> None:
+            self.x = x
+            self.y = y
+            self.state = state
+
+    root = ctk.CTk()
+    root.geometry("600x700+9999+9999")
+    root.deiconify()
+    table = CTkTable(
+        root,
+        width=600,
+        height=650,
+        headers=["Photo", "Notes"],
+        values=[
+            [p_b, "row b"],
+            [p_a, "row a"],
+            [p_missing, "missing"],
+            [None, "blank"],
+        ],
+        column_types={"Photo": "image"},
+        column_widths={"Photo": 160, "Notes": "auto"},
+        row_height=120,
+        image_checkboxes=False,
+        image_expand_button=False,
+        image_remove_button=False,
+        command=lambda items: select_events.append(items),
+        on_image_check=lambda row_id, col, checked: check_events.append((row_id, col, checked)),
+        on_image_expand=lambda row_id, col: expand_events.append((row_id, col)),
+        on_image_remove=lambda row_id, col: remove_events.append((row_id, col)),
+        on_cell_double_click=lambda row_id, col: dbl_events.append((row_id, col)),
+    )
+    try:
+        table.pack(fill="both", expand=True)
+        root.update()
+
+        canvas = table._table_canvas
+        assert len(canvas.find_withtag("image_action_expand")) == 0
+        assert len(canvas.find_withtag("image_action_remove")) == 0
+
+        # Turning on only expand reserves the top strip and places expand in the far-right corner
+        loads_before = table._thumbnail_cache._load_count
+        table.configure(image_expand_button=True)
+        root.update()
+        assert table._thumbnail_cache._load_count > loads_before
+        assert len(canvas.find_withtag("image_action_expand")) > 0
+        assert len(canvas.find_withtag("image_action_remove")) == 0
+
+        _, col_offsets = table._layout_mgr.calculate_geometry(canvas.winfo_width())
+        scaled_pad = scale(table, 8)
+        scaled_v_pad = scale(table, 4)
+        scaled_size = scale(table, 14)
+        scaled_gap = scale(table, 8)
+        scaled_row = table._get_scaled_row_height()
+
+        # Verify expand sits at the far-right edge when remove is off
+        only_expand_rects = table._renderer.get_image_action_rects(
+            col_offsets[1], 0, scaled_pad, scaled_v_pad, scaled_size, scaled_gap, has_expand=True, has_remove=False
+        )
+        assert abs(only_expand_rects["expand"][2] - (col_offsets[1] - scaled_pad)) <= 0.1
+
+        # Turning on remove shifts expand left next to remove, still right-aligned
+        loads_with_expand = table._thumbnail_cache._load_count
+        table.configure(image_remove_button=True)
+        root.update()
+        assert table._thumbnail_cache._load_count == loads_with_expand  # strip was already reserved
+
+        both_rects = table._renderer.get_image_action_rects(
+            col_offsets[1], 0, scaled_pad, scaled_v_pad, scaled_size, scaled_gap, has_expand=True, has_remove=True
+        )
+        assert both_rects["expand"][2] < both_rects["remove"][0]
+        assert abs(both_rects["remove"][2] - (col_offsets[1] - scaled_pad)) <= 0.1
+
+        # 3 non-blank cells * 3 lines for expand = 9; 3 non-blank cells * 2 lines for remove = 6
+        assert len(canvas.find_withtag("image_action_expand")) == 9
+        assert len(canvas.find_withtag("image_action_remove")) == 6
+
+        exp_cx = (both_rects["expand"][0] + both_rects["expand"][2]) / 2
+        exp_cy = (both_rects["expand"][1] + both_rects["expand"][3]) / 2
+        rem_cx = (both_rects["remove"][0] + both_rects["remove"][2]) / 2
+        rem_cy = (both_rects["remove"][1] + both_rects["remove"][3]) / 2
+
+        # Clicking icons fires callbacks with permanent row_id and skips selection/checkbox
+        row_id_0 = table.get_row_id(0)
+        row_id_2 = table.get_row_id(2)
+        table._on_body_click(_Evt(exp_cx, exp_cy))
+        table._on_body_click(_Evt(rem_cx, 2 * scaled_row + rem_cy))
+        assert expand_events == [(row_id_0, 0)]
+        assert remove_events == [(row_id_2, 0)]
+        assert table.get_selected_rows() == []
+        assert select_events == []
+        assert check_events == []
+
+        # Blank cell (row 3) ignores clicks on the upper-right area
+        table._on_body_click(_Evt(rem_cx, 3 * scaled_row + rem_cy))
+        assert len(remove_events) == 1
+
+        # Icons still work when selection_mode is "none"
+        table.configure(selection_mode="none")
+        table._on_body_click(_Evt(exp_cx, exp_cy))
+        assert len(expand_events) == 2
+        table.configure(selection_mode="single")
+
+        # Double-clicking icons never triggers on_cell_double_click
+        table._on_body_double_click(_Evt(exp_cx, exp_cy))
+        table._on_body_double_click(_Evt(rem_cx, rem_cy))
+        assert dbl_events == []
+
+        # Callbacks still track permanent row_id after sorting
+        table.sort_by(0, ascending=True)  # None, a_img, b_img, missing
+        root.update()
+        table._on_body_click(_Evt(rem_cx, 2 * scaled_row + rem_cy))
+        assert remove_events[-1] == (row_id_0, 0)
+
+        # Turning off the last top-strip button clears the cache so thumbnails reclaim height
+        loads_before_off = table._thumbnail_cache._load_count
+        table.configure(image_expand_button=False, image_remove_button=False)
+        root.update()
+        assert table._thumbnail_cache._load_count > loads_before_off
+        assert len(canvas.find_withtag("image_action_expand")) == 0
+        assert len(canvas.find_withtag("image_action_remove")) == 0
+    finally:
+        table.destroy()
+        root.destroy()
+
+
 if __name__ == "__main__":
     run_headless_tests()
     test_theme_color_pair_not_unpacked_as_columns()

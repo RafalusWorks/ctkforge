@@ -34,6 +34,7 @@ class TableDataModel:
         self._next_row_id: int = len(self._values)
         self._row_indexes: list[int] = list(range(len(self._values)))
         self._cell_text_colors: dict[int, dict[int, Any]] = {}
+        self._checked_cells: dict[int, set[int]] = {}
         self._is_image_column = is_image_column
         self._sort_key_default: SortKey = "str"
         self._sort_key_cols: dict[int, SortKey] = {}
@@ -110,6 +111,7 @@ class TableDataModel:
         self._next_row_id = len(self._values)
         self._row_indexes = list(range(len(self._values)))
         self._cell_text_colors.clear()
+        self._checked_cells.clear()
         self._sort_col = None
         self._sort_ascending = True
 
@@ -201,6 +203,46 @@ class TableDataModel:
         """Remove all custom cell text colors."""
         self._cell_text_colors.clear()
 
+    def is_cell_checked(self, display_row: int, col_index: int) -> bool:
+        """Return whether the cell at display_row and col_index is checked."""
+        row_id = self.get_row_id(display_row)
+        return col_index in self._checked_cells.get(row_id, ())
+
+    def set_cell_checked(self, display_row: int, col_index: int, checked: bool) -> int:
+        """Set the checked state of a cell and return its permanent row ID."""
+        row_id = self.get_row_id(display_row)
+        if checked:
+            self._checked_cells.setdefault(row_id, set()).add(col_index)
+        elif row_id in self._checked_cells:
+            self._checked_cells[row_id].discard(col_index)
+            if not self._checked_cells[row_id]:
+                del self._checked_cells[row_id]
+        return row_id
+
+    def toggle_cell_checked(self, display_row: int, col_index: int) -> tuple[bool, int]:
+        """Flip a cell's checked state and return (new_state, row_id)."""
+        new_state = not self.is_cell_checked(display_row, col_index)
+        row_id = self.set_cell_checked(display_row, col_index, new_state)
+        return new_state, row_id
+
+    def get_checked_cells(self) -> list[tuple[int, int]]:
+        """Return checked (display_row, col) coordinates in current visual order."""
+        checked: list[tuple[int, int]] = []
+        for display_row, storage_idx in enumerate(self._row_indexes):
+            cols = self._checked_cells.get(self._row_ids[storage_idx])
+            if cols:
+                for col in sorted(cols):
+                    checked.append((display_row, col))
+        return checked
+
+    def get_checked_cells_for_row_id(self, row_id: int) -> set[int] | None:
+        """Return all checked column indexes mapped to a permanent row ID."""
+        return self._checked_cells.get(row_id)
+
+    def clear_checked_cells(self) -> None:
+        """Uncheck all cells across the entire dataset."""
+        self._checked_cells.clear()
+
     def update_row(self, display_row: int, values: list[Any], total_cols: int | None = None) -> tuple[list[Any], int]:
         """Update an entire row in storage at display_row.
 
@@ -276,6 +318,7 @@ class TableDataModel:
         deleted_row_ids = {self._row_ids[old_idx] for old_idx in storage_to_delete}
         for r_id in deleted_row_ids:
             self._cell_text_colors.pop(r_id, None)
+            self._checked_cells.pop(r_id, None)
 
         kept_values: list[list[Any]] = []
         kept_row_ids: list[int] = []
