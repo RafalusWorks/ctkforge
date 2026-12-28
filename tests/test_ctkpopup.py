@@ -148,6 +148,47 @@ def run_popup_test_suite(root: ctk.CTk) -> None:
         )
     print("[11/11] Standardized lowercase preset return tokens & defaults (including Escape/X dismissal): PASSED")
 
+    # 12. .configure(preset=...) preserves explicit sibling overrides (title, buttons)
+    step()
+    override_popup = CTkPopup(master=root, title="Initial", text="Uploading...", preset="info")
+    root.update()
+    override_popup.configure(
+        text="Upload complete!",
+        title="Finished",
+        preset="success",
+        buttons=["OK"],
+    )
+    root.update()
+    assert override_popup.cget("title") == "Finished", (
+        f"[12/13 Failed] Expected title 'Finished', got {override_popup.cget('title')}"
+    )
+    assert override_popup.cget("buttons") == ["OK"], (
+        f"[12/13 Failed] Expected buttons ['OK'], got {override_popup.cget('buttons')}"
+    )
+    assert override_popup.cget("default_button") == "OK", (
+        f"[12/13 Failed] Expected default_button 'OK', got {override_popup.cget('default_button')}"
+    )
+    assert override_popup.cget("cancel_button") == "OK", (
+        f"[12/13 Failed] Expected cancel_button 'OK', got {override_popup.cget('cancel_button')}"
+    )
+    override_popup._on_cancel()
+    print("[12/13] .configure(preset=...) preserves explicit overrides: PASSED")
+
+    # 13. .configure(buttons=...) re-resolves default_button and cancel_button
+    step()
+    rebind_popup = CTkPopup(master=root, text="Choose action", preset="info")
+    root.update()
+    rebind_popup.configure(buttons=["Save", "Discard"])
+    root.update()
+    assert rebind_popup.cget("default_button") == "Save", (
+        f"[13/13 Failed] Expected default_button 'Save', got {rebind_popup.cget('default_button')}"
+    )
+    assert rebind_popup.cget("cancel_button") == "Discard", (
+        f"[13/13 Failed] Expected cancel_button 'Discard', got {rebind_popup.cget('cancel_button')}"
+    )
+    rebind_popup._on_cancel()
+    print("[13/13] .configure(buttons=...) re-resolves keyboard defaults: PASSED")
+
 
 def run_headless_tests() -> None:
     """Run test suite headlessly without opening persistent windows."""
@@ -160,7 +201,7 @@ def run_headless_tests() -> None:
     print("Running automated sanity tests for CTkPopup (headless)...")
     run_popup_test_suite(root)
     root.destroy()
-    print("All automated checks (11/11) passed successfully!")
+    print("All automated checks (13/13) passed successfully!")
 
 
 def test_ctkpopup() -> None:

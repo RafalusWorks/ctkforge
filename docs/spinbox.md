@@ -9,6 +9,7 @@ A compact, modern numeric entry widget for CustomTkinter featuring stacked verti
 ## Table of Contents
 1. [Quickstart](#1-quickstart)
 2. [Arguments](#2-arguments)
+   - [Constructor Signature](#constructor-signature)
    - [Widget Dimensions](#widget-dimensions)
    - [Numeric Range & Stepping](#numeric-range--stepping)
    - [Appearance & Theming](#appearance--theming)
@@ -55,6 +56,34 @@ app.mainloop()
 ---
 
 ## 2. Arguments
+
+### Constructor Signature
+
+```python
+CTkSpinbox(
+    master: Any,
+    width: int = 70,
+    height: int = 28,
+    start_value: int = 0,
+    min_value: int = 0,
+    max_value: int = 100,
+    step: int = 5,
+    corner_radius: int | None = None,
+    border_width: int | None = None,
+    fg_color: str | tuple[str, str] | None = None,
+    border_color: str | tuple[str, str] | None = None,
+    font: tuple[str, int] | ctk.CTkFont | None = None,
+    text_color: str | tuple[str, str] | None = None,
+    button_color: str | tuple[str, str] | None = None,
+    button_hover_color: str | tuple[str, str] | None = None,
+    state: str = "normal",
+    justify: str = "center",
+    command: Callable[[int], None] | None = None,
+    **kwargs: Any,
+)
+```
+
+Additional `**kwargs` are forwarded to `ctk.CTkFrame`.
 
 ### Widget Dimensions
 

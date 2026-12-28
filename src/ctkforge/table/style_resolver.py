@@ -11,6 +11,7 @@ from typing import Any, Final
 import customtkinter as ctk
 
 from ctkforge.table.column_layout import TextMeasureLookup
+from ctkforge.table.constants import DEFAULT_FONT_SIZE
 
 __all__ = ["ALIGNMENT_OPTIONS", "COLOR_OPTIONS", "FONT_OPTIONS", "STYLE_OPTIONS", "StyleResolver"]
 
@@ -311,7 +312,7 @@ class StyleResolver:
             return raw_font
 
         family = "TkDefaultFont"
-        size = 13
+        size = DEFAULT_FONT_SIZE
         if isinstance(base_font, ctk.CTkFont):
             family = base_font.cget("family")
             size = base_font.cget("size")

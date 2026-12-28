@@ -5,11 +5,19 @@ Repository: https://github.com/RafalusWorks/ctkforge
 """
 
 from collections.abc import Callable
-from typing import Any, override
+from typing import Any, Final, override
 
 import customtkinter as ctk
 
 __all__ = ["CTkSpinbox"]
+
+DEFAULT_WIDTH: Final[int] = 70
+DEFAULT_HEIGHT: Final[int] = 28
+DEFAULT_START_VALUE: Final[int] = 0
+DEFAULT_MIN_VALUE: Final[int] = 0
+DEFAULT_MAX_VALUE: Final[int] = 100
+DEFAULT_STEP: Final[int] = 5
+DEFAULT_FONT_SIZE: Final[int] = 13
 
 
 class CTkSpinbox(ctk.CTkFrame):
@@ -22,12 +30,12 @@ class CTkSpinbox(ctk.CTkFrame):
     def __init__(
         self,
         master: Any,
-        width: int = 70,
-        height: int = 28,
-        start_value: int = 0,
-        min_value: int = 0,
-        max_value: int = 100,
-        step: int = 5,
+        width: int = DEFAULT_WIDTH,
+        height: int = DEFAULT_HEIGHT,
+        start_value: int = DEFAULT_START_VALUE,
+        min_value: int = DEFAULT_MIN_VALUE,
+        max_value: int = DEFAULT_MAX_VALUE,
+        step: int = DEFAULT_STEP,
         corner_radius: int | None = None,
         border_width: int | None = None,
         fg_color: str | tuple[str, str] | None = None,
@@ -67,7 +75,7 @@ class CTkSpinbox(ctk.CTkFrame):
         self._value = max(min_value, min(max_value, start_value))
 
         # Typography and colors
-        self._font = font if font is not None else ctk.CTkFont(size=13)
+        self._font = font if font is not None else ctk.CTkFont(size=DEFAULT_FONT_SIZE)
         self._text_color = theme["CTkEntry"]["text_color"] if text_color is None else text_color
         self._button_color = theme["CTkButton"]["fg_color"] if button_color is None else button_color
         self._button_hover_color = (

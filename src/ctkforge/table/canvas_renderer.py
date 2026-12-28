@@ -17,6 +17,8 @@ from ctkforge.table.constants import (
     HEADER_ARC_EXTENT,
     HEADER_ARC_START_LEFT,
     HEADER_ARC_START_RIGHT,
+    IMAGE_CELL_VERTICAL_PADDING,
+    IMAGE_LABEL_GAP,
     MIN_TEXT_MEASURE_WIDTH,
     TEXT_ELLIPSIS,
 )
@@ -262,8 +264,8 @@ class TableRenderer:
         format_cell: Callable[[int, Any], str] | None = None,
         is_image_column: Callable[[int], bool] | None = None,
         thumbnail_cache: ThumbnailCache | None = None,
-        scaled_image_v_padding: int = 4,
-        scaled_image_label_gap: int = 4,
+        scaled_image_v_padding: int = IMAGE_CELL_VERTICAL_PADDING,
+        scaled_image_label_gap: int = IMAGE_LABEL_GAP,
     ) -> None:
         """Render rows and cells within the visible viewport."""
         canvas.delete("all")

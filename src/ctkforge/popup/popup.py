@@ -206,31 +206,22 @@ class CTkPopup(ctk.CTkToplevel):
         raw_buttons = buttons if buttons is not None else preset_config.get("buttons")
         self._normalized_buttons = normalize_buttons(raw_buttons)
 
-        # Resolve default (<Return>) button
+        # Resolve default (<Return>) and cancel (<Escape> and 'X') buttons
+        auto_default, auto_cancel = self._resolve_button_defaults()
+
         if default_button is not _SENTINEL:
             self._default_value = default_button
         elif "default_button" in preset_config:
             self._default_value = preset_config["default_button"]
         else:
-            primary_btn = next(
-                (b for b in self._normalized_buttons if b.get("role") == "primary"),
-                None,
-            )
-            self._default_value = primary_btn["value"] if primary_btn else self._normalized_buttons[0]["value"]
+            self._default_value = auto_default
 
-        # Resolve cancel (<Escape> and 'X') button
         if cancel_button is not _SENTINEL:
             self._cancel_value = cancel_button
         elif "cancel_button" in preset_config:
             self._cancel_value = preset_config["cancel_button"]
         else:
-            cancel_btn = next((b for b in self._normalized_buttons if b.get("role") == "cancel"), None)
-            if cancel_btn:
-                self._cancel_value = cancel_btn["value"]
-            elif len(self._normalized_buttons) == 1:
-                self._cancel_value = self._normalized_buttons[0]["value"]
-            else:
-                self._cancel_value = None
+            self._cancel_value = auto_cancel
 
         # Resolve icon
         icon_source = icon if icon is not None else preset_config.get("icon")
@@ -572,6 +563,24 @@ class CTkPopup(ctk.CTkToplevel):
             return True
         return False
 
+    def _resolve_button_defaults(self) -> tuple[Any, Any]:
+        """Resolve default (<Return>) and cancel (<Escape>/X) values from current buttons."""
+        primary_btn = next(
+            (b for b in self._normalized_buttons if b.get("role") == "primary"),
+            None,
+        )
+        default_value = primary_btn["value"] if primary_btn else self._normalized_buttons[0]["value"]
+
+        cancel_btn = next((b for b in self._normalized_buttons if b.get("role") == "cancel"), None)
+        if cancel_btn:
+            cancel_value = cancel_btn["value"]
+        elif len(self._normalized_buttons) == 1:
+            cancel_value = self._normalized_buttons[0]["value"]
+        else:
+            cancel_value = None
+
+        return default_value, cancel_value
+
     def _configure_buttons(self, kwargs: dict[str, Any]) -> bool:
         """Configure buttons and action defaults."""
         needs_regeometry = False
@@ -580,6 +589,11 @@ class CTkPopup(ctk.CTkToplevel):
             self._normalized_buttons = normalize_buttons(self._raw_buttons)
             self._render_buttons()
             needs_regeometry = True
+            auto_default, auto_cancel = self._resolve_button_defaults()
+            if "default_button" not in kwargs:
+                self._default_value = auto_default
+            if "cancel_button" not in kwargs:
+                self._cancel_value = auto_cancel
         if "default_button" in kwargs:
             self._default_value = kwargs.pop("default_button")
         if "cancel_button" in kwargs:
@@ -587,7 +601,7 @@ class CTkPopup(ctk.CTkToplevel):
         return needs_regeometry
 
     def _configure_preset(self, kwargs: dict[str, Any]) -> bool:
-        """Apply preset configuration defaults."""
+        """Apply preset configuration defaults for options not explicitly passed."""
         if "preset" not in kwargs:
             return False
 
@@ -617,10 +631,10 @@ class CTkPopup(ctk.CTkToplevel):
             self._normalized_buttons = normalize_buttons(self._raw_buttons)
             self._render_buttons()
 
-        if "default_button" not in kwargs and "default_button" in preset_config:
+        if "buttons" not in kwargs and "default_button" not in kwargs and "default_button" in preset_config:
             self._default_value = preset_config["default_button"]
 
-        if "cancel_button" not in kwargs and "cancel_button" in preset_config:
+        if "buttons" not in kwargs and "cancel_button" not in kwargs and "cancel_button" in preset_config:
             self._cancel_value = preset_config["cancel_button"]
 
         return True
@@ -635,6 +649,8 @@ class CTkPopup(ctk.CTkToplevel):
         """
         needs_regeometry = False
 
+        needs_regeometry |= self._configure_preset(kwargs)
+
         if "title" in kwargs:
             self._title_text = _format_window_title(str(kwargs.pop("title")))
             self.title(self._title_text)
@@ -644,7 +660,6 @@ class CTkPopup(ctk.CTkToplevel):
         needs_regeometry |= self._configure_text(kwargs)
         needs_regeometry |= self._configure_icon(kwargs)
         needs_regeometry |= self._configure_buttons(kwargs)
-        needs_regeometry |= self._configure_preset(kwargs)
 
         if "sound" in kwargs:
             self._sound = bool(kwargs.pop("sound"))

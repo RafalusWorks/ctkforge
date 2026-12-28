@@ -12,7 +12,7 @@ A modern, DPI-aware modal dialog and alert popup library for CustomTkinter.
 3. [Button Customization](#3-button-customization)
 4. [Keyboard Navigation & Dismissal](#4-keyboard-navigation--dismissal)
 5. [Long Messages & Clipboard Copy](#5-long-messages--clipboard-copy)
-6. [Synchronous vs Asynchronous Modes](#6-synchronous-vs-asynchronous-modes)
+6. [Blocking vs Non-Blocking Modes](#6-blocking-vs-non-blocking-modes)
 7. [Dynamic Configuration (.configure & .cget)](#7-dynamic-configuration-configure--cget)
 8. [Icons](#8-icons)
 9. [Localization & Global Theming](#9-localization--global-theming)
@@ -105,14 +105,15 @@ choice = CTkPopup(
 # Returns "Save", "Discard", or "Cancel"
 ```
 
-### Method B: Tuples `(text, value, [role])`
+### Method B: Tuples `(text, [value], [role])`
 ```python
 # Explicit return tokens and roles
+# When role is omitted, the first tuple defaults to "primary" and others to "normal"
 resolution = CTkPopup(
     master=app,
     text="Select resolution:",
     buttons=[
-        ("High (1080p)", 1080),
+        ("High (1080p)", 1080, "normal"),
         ("Ultra 4K", 2160, "primary"),
         ("Cancel", 0, "cancel"),
     ],
@@ -137,7 +138,7 @@ action = CTkPopup(
 
 ### Supported Roles
 * `"primary"`: Active CustomTkinter theme accent color. Bound to `<Return>`.
-* `"destructive"`: Danger red. Requires explicit mouse click.
+* `"destructive"`: Danger red styling. Keyboard activation is governed by `default_button` and `cancel_button` (e.g., the `error` preset and single-button dialogs bind `<Return>`/`<Escape>` to it).
 * `"cancel"`: Soft muted gray. Bound to `<Escape>` and window `X`.
 * `"normal"`: Secondary neutral gray.
 
@@ -147,8 +148,10 @@ For custom color overrides per button (`fg_color`, `hover_color`, `text_color`),
 
 ## 4. Keyboard Navigation & Dismissal
 
-* **`<Return>`**: Activates the primary button (or explicitly configured `default_button`).
-* **`<Escape>` & Window `X`**: Activates the cancel button (or explicitly configured `cancel_button`).
+* **`<Return>`**: Triggers `default_button` (if set), the preset's `default_button`, the first `"primary"` button, or the first button if none is `"primary"`.
+* **`<Escape>` & Window `X`**: Triggers `cancel_button` (if set), the preset's `cancel_button`, the first `"cancel"` button, the sole button in single-button dialogs, or returns `None` when 2+ buttons have no `"cancel"` role.
+
+Both `default_button` and `cancel_button` match **return values**, not button label text.
 
 ### Custom Key Mappings
 ```python
@@ -165,13 +168,13 @@ popup = CTkPopup(
 
 ## 5. Long Messages & Clipboard Copy
 
-Messages exceeding 300 vertical pixels (`max_label_height`) automatically switch from a `CTkLabel` to a scrollable `CTkTextbox`. Users can select text with the mouse and press `Ctrl+C` to copy error tracebacks or stack dumps. Action buttons remain pinned at the bottom.
+Messages exceeding 300 vertical logical pixels (`max_label_height` default) automatically switch from a `CTkLabel` to a scrollable `CTkTextbox`. Users can select text with the mouse and press `Ctrl+C` to copy error tracebacks or stack dumps. Action buttons remain pinned at the bottom. Long messages containing `"Traceback"` use `("Consolas", 12)`, overriding `font`.
 
 ---
 
-## 6. Synchronous vs Asynchronous Modes
+## 6. Blocking vs Non-Blocking Modes
 
-### Synchronous Mode (Default)
+### Blocking Mode (Default)
 Halts caller execution modally until the user interacts:
 ```python
 choice = CTkPopup(master=app, text="Proceed?", preset="question").get()
@@ -179,8 +182,8 @@ if choice == "yes":
     proceed()
 ```
 
-### Asynchronous Mode (`callback=...`)
-Runs non-blockingly without halting the calling thread:
+### Non-Blocking Mode (`callback=...`)
+Skips `wait_window()` so the caller keeps running, and invokes `callback(result)` on the main Tk event loop when the dialog closes. The popup still calls `grab_set()`, so it remains modal to the parent window:
 ```python
 def on_dismiss(choice: str) -> None:
     print(f"User chose: {choice}")
@@ -225,6 +228,7 @@ Icons are resolved through three sources:
 
 ### 1. Stock Keyword
 Pass any of the 5 built-in names: `"info"`, `"warning"`, `"error"`, `"question"`, `"success"`.
+> On initialization only (`preset=None`), passing a stock icon keyword also activates that preset's default title, buttons, and keybindings. Calling `.configure(icon=...)` later only swaps the image.
 ```python
 CTkPopup(master=app, text="Done.", icon="success").get()
 ```
@@ -234,7 +238,7 @@ Pass a `Path` or path string to a `.png`, `.ico`, or `.jpg` file. Paths resolve 
 ```python
 CTkPopup(master=app, text="Custom Branding", icon="assets/logo.png").get()
 ```
-> If a custom icon path cannot be found, a warning is printed to `sys.stderr` and the preset stock icon is displayed as a fallback.
+> If a custom icon path cannot be found, a warning is printed to `sys.stderr`. When a preset is active, its stock icon is displayed as a fallback; when `preset` is `None`, no icon is shown.
 
 ### 3. Pre-configured `ctk.CTkImage`
 Pass a `ctk.CTkImage` directly when distinct Light and Dark mode assets are needed:
@@ -255,7 +259,7 @@ CTkPopup(master=app, text="Theme-aware icon", icon=custom_icon).get()
 
 ## 9. Localization & Global Theming
 
-`PRESETS` and `ROLE_COLORS` can be customized globally at application startup:
+`PRESETS` and `ROLE_COLORS` can be customized globally at application startup. Mutate keys in place rather than reassigning the dict attribute, so icon resolution continues to read the updated mapping:
 
 ### Translating Preset Defaults
 ```python

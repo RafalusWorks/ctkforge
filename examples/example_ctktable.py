@@ -21,6 +21,8 @@ table = CTkTable(
         [2, "Alan Turing", "Cryptanalyst", "£135,000"],
         [3, "Grace Hopper", "Computer Scientist", "£130,000"],
     ],
+    width=550,
+    height=200,
     selection_mode="extended",
     editable=True,
     justify={"default": "left", 0: "center", 3: "right"},

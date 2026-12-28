@@ -15,8 +15,11 @@ CELL_HORIZONTAL_PADDING: Final[int] = 8
 DEFAULT_BORDER_SPACING: Final[int] = 5
 DEFAULT_OVERSCAN_ROWS: Final[int] = 5
 DEFAULT_OVERSCAN_COLS: Final[int] = 2
+DEFAULT_TABLE_WIDTH: Final[int] = 350
+DEFAULT_TABLE_HEIGHT: Final[int] = 170
 DEFAULT_ROW_HEIGHT: Final[int] = 28
 DEFAULT_HEADER_HEIGHT: Final[int] = 32
+DEFAULT_FONT_SIZE: Final[int] = 13
 
 # Mousewheel & scrolling step ratios
 MOUSEWHEEL_STEP_ROWS: Final[int] = 3

@@ -29,7 +29,7 @@ Comprehensive implementation guide for structuring, styling, configuring, and ma
 5. [Runtime Data Operations](#5-runtime-data-operations)
    - [Inserting, Updating & Deleting Records](#inserting-updating--deleting-records)
    - [Managing Column Headers](#managing-column-headers)
-   - [Display Indexes vs. Raw Storage Indexes](#display-indexes-vs-raw-storage-indexes)
+   - [Display Rows vs. Internal Row IDs (`row_id`)](#display-rows-vs-internal-row-ids-row_id)
    - [Reading & Exporting Data](#reading--exporting-data)
 6. [User Interaction Reference & Complete Recipe](#6-user-interaction-reference--complete-recipe)
    - [Keyboard & Mouse Controls Reference](#keyboard--mouse-controls-reference)
@@ -376,14 +376,21 @@ table = CTkTable(
 * **Sort Safety**: Committing an interactive edit to a cell in the actively sorted column freezes the sort (`freeze_sort()`), clearing the header arrow so the row stays in place. Programmatic updates via `update_cell()` and `update_row()` re-sort automatically instead.
 
 #### Commit Callback (`on_cell_edit`)
-Hook into edit commits to trigger database syncs or validations:
+Hook into edit commits to trigger database syncs or validations. `row_id` is `CTkTable`'s internal sequential identifier—not your database primary key. Lock the key column (`editable={"default": True, "ID": False}`) so users cannot alter it, then read it with `get_row_by_id(row_id)` (or keep your own `dict` mapping `row_id` to your key). Optionally pass `show_columns={"ID": False}` to hide the column.
 
 ```python
 def handle_cell_edit(row_id: int, col: int, old_val: str, new_val: str) -> None:
-    print(f"Row ID {row_id}, Col {col} changed from '{old_val}' to '{new_val}'")
+    record = table.get_row_by_id(row_id)
+    pk = record[0]
+    print(f"DB key {pk} (row_id={row_id}), Col {col}: '{old_val}' -> '{new_val}'")
 
 
-table = CTkTable(app, on_cell_edit=handle_cell_edit)
+table = CTkTable(
+    app,
+    headers=["ID", "Name", "Role"],
+    editable={"default": True, "ID": False},
+    on_cell_edit=handle_cell_edit,
+)
 ```
 
 #### Binding Custom Edit Keys (e.g. `F2`)
@@ -395,7 +402,7 @@ table.bind("<F2>", lambda _event: table.edit_focused_cell())
 
 ### Column Formatters & Visual Presentation
 
-Column formatters transform how raw data is visually presented on screen and exported to clipboard without mutating the underlying dataset. This preserves accurate numeric sorting, filtering, and database synchronization.
+Column formatters transform how raw data is visually presented on screen and exported to clipboard without mutating the underlying dataset. This preserves accurate numeric sorting and database synchronization.
 
 * **Scoped Attribute**: Accepts a single function or a dictionary keyed by column indices or header titles.
 * **Read-Only by Default**: Formatted columns automatically disable in-place cell editing to prevent visual strings from corrupting numeric or structured data. To override and allow editing, explicitly pass `editable={"Column": True}`.
@@ -520,26 +527,38 @@ current_title = table.get_header(1)  # e.g. "Name"
 table.set_header(1, "Full Name")
 ```
 
-### Display Rows vs. Permanent Row IDs (`row_id`)
+### Display Rows vs. Internal Row IDs (`row_id`)
 
-`CTkTable` cleanly separates the visual screen position from the persistent identity of each record:
+`CTkTable` separates three distinct concepts:
 
-* **`display_row` (Visual Screen Position)**: Where the row is currently rendered on screen (`0` is the top visible row). Changes whenever the user sorts, filters, or scrolls.
-* **`row_id` (Permanent Origin Identity)**: The immutable birth certificate ID assigned when the record is loaded or inserted (`0, 1, 2, ...`). It **never changes**, surviving sorting, filtering, editing, and `freeze_sort()`. This guarantees your records always remain tied to external source files or database primary keys.
+* **`display_row` (Display Order Index)**: A 0-based position in the full current display order (`0` is the first row in the dataset after sorting, even if scrolled down). Changes when sorting, inserting, or deleting rows—**not** when scrolling.
+* **`row_id` (Internal Row ID)**: A sequential integer (`0, 1, 2, ...`) assigned internally by `CTkTable` when each row is loaded or inserted. Independent of cell values, and stable for the lifetime of the current dataset across sorting, `clear_sort()`, `freeze_sort()`, editing, inserting, and deleting (deleted IDs are not reused). Calling `configure(values=...)` replaces the dataset and resets all `row_id` values back to `0..N-1`.
+* **External Primary Key**: Managed by your application, not `CTkTable`. There is no built-in link between `row_id` and a database primary key. Lock the key column with `editable={"default": True, "ID": False}` and read it via `get_row_by_id(row_id)` (optionally hide it with `show_columns={"ID": False}`), or maintain your own `dict` mapping `row_id` to your key.
+
+> [!WARNING]
+> If you keep an external `dict` mapping `row_id` to database keys, rebuild it every time you call `configure(values=...)`. Resetting the dataset starts IDs at `0` again and can map old IDs to completely different records.
+
+#### Callback Identifier Reference
+
+| Callback | Identifier Passed |
+| :--- | :--- |
+| `command` | `display_row` (`list[int]` in `"row"` mode, `list[tuple[int, int]]` of `(display_row, col)` in `"cell"` mode) |
+| `on_cell_edit` | Internal `row_id` (`row_id, col, old_val, new_val`) |
+| `on_cell_double_click` | Internal `row_id` (`row_id, col`) |
 
 ```python
-# 1. Translate a visual display row to its permanent row ID:
-row_id = table.get_row_id(visual_row)  # e.g. visual_row 0 --> row_id 42
+# 1. Translate a display row index to its internal row_id:
+row_id = table.get_row_id(display_row)  # e.g. display_row 0 --> row_id 42
 
 # 2. Translate multiple selected rows at once:
 selected_ids = table.get_row_id(table.get_selected_rows())
 
-# 3. Translate in reverse: find where record with row_id=42 is currently displayed:
+# 3. Translate in reverse: find where record with row_id=42 sits in display order:
 disp_row = table.get_display_row(42)
 table.select_row(disp_row)
 table.scroll_to(row=disp_row)
 
-# 4. Fetch the record values directly by row_id:
+# 4. Fetch the record values directly by row_id (e.g. to read your DB primary key):
 record = table.get_row_by_id(42)
 ```
 

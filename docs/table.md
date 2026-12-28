@@ -13,6 +13,7 @@ A fast, modern data table widget for CustomTkinter with built-in sorting, select
 ## Table of Contents
 1. [Quickstart](#1-quickstart)
 2. [Arguments](#2-arguments)
+   - [Constructor Signature](#constructor-signature)
    - [Widget Frame & Layout](#widget-frame--layout)
    - [Column Headers](#column-headers)
    - [Dataset, Rows & Columns](#dataset-rows--columns)
@@ -65,6 +66,66 @@ app.mainloop()
 
 ## 2. Arguments
 
+### Constructor Signature
+
+```python
+CTkTable(
+    master: Any,
+    # Widget Frame & Layout
+    width: int = 350,
+    height: int = 170,
+    corner_radius: int | None = None,
+    border_width: int | None = None,
+    border_spacing: int = 5,
+    fg_color: str | tuple[str, str] | None = None,
+    border_color: str | tuple[str, str] | None = None,
+    # Column Headers
+    headers: list[str] | dict[int | str, str] | None = None,
+    show_headers: bool | None = None,
+    header_height: int = 32,
+    header_fg_color: str | tuple[str, str] | None = None,
+    header_text_color: str | tuple[str, str] | dict[int | str, str | tuple[str, str]] | None = None,
+    header_font: tuple[str, int] | ctk.CTkFont | str | dict[int | str, Any] | None = None,
+    header_sortable: bool | dict[int | str, bool] = True,
+    header_hover_color: str | tuple[str, str] | None = None,
+    header_alignment: Literal["left", "center", "right"]
+    | dict[int | str, Literal["left", "center", "right"]] = "left",
+    # Dataset, Rows & Columns
+    values: list[list[Any]] | None = None,
+    show_columns: bool | dict[int | str, bool] = True,
+    column_widths: int | Literal["auto"] | dict[int | str, int | Literal["auto"]] | None = None,
+    sort_key: Literal["str", "int", "float", "date"]
+    | Callable[[Any], Any]
+    | dict[int | str, Literal["str", "int", "float", "date"] | Callable[[Any], Any]]
+    | None = None,
+    justify: Literal["left", "center", "right"] | dict[int | str, Literal["left", "center", "right"]] | None = None,
+    text_color: str | tuple[str, str] | dict[int | str, str | tuple[str, str]] | None = None,
+    font: tuple[str, int] | ctk.CTkFont | str | dict[int | str, Any] | None = None,
+    row_height: int = 28,
+    row_color: str | tuple[str, str] | None = None,
+    alternate_row_color: str | tuple[str, str] | None = None,
+    # Selection & Interaction
+    selection_target: Literal["row", "cell"] = "row",
+    selection_mode: Literal["single", "extended", "none"] = "single",
+    selected_color: str | tuple[str, str] | None = None,
+    selected_text_color: str | tuple[str, str] | None = None,
+    command: Callable[[Any], None] | None = None,
+    copyable: bool = False,
+    # In-Place Cell Editing
+    editable: bool | dict[int | str, bool] = False,
+    on_cell_edit: Callable[[int, int, Any, Any], None] | None = None,
+    # Cell Presentation & Formatting
+    formatters: Callable[[Any], Any] | dict[int | str, Callable[[Any], Any]] | None = None,
+    # Column Types & Double-Click Hook
+    column_types: ColumnType | dict[int | str, ColumnType] = "text",
+    image_cache_size: int = 256,
+    on_cell_double_click: Callable[[int, int], None] | None = None,
+    **kwargs: Any,
+)
+```
+
+Additional `**kwargs` are forwarded to `ctk.CTkFrame`.
+
 > [!NOTE]
 > All color parameters accept either a single hex/color string (used in all modes) or a `(light_mode_color, dark_mode_color)` tuple.
 
@@ -73,8 +134,8 @@ app.mainloop()
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `master` | `Any` | *(required)* | Parent container widget or window (e.g. `CTk`, `CTkFrame`, `CTkTabview`). |
-| `width` | `int` | `600` | Preferred widget width in logical pixels. |
-| `height` | `int` | `400` | Preferred widget height in logical pixels. |
+| `width` | `int` | `350` | Preferred widget width in logical pixels. |
+| `height` | `int` | `170` | Preferred widget height in logical pixels. |
 | `corner_radius` | `int \| None` | `None` | Rounds the outer frame and the top corners of the header. Defaults to theme frame radius. |
 | `border_width` | `int \| None` | `None` | Outer table border line thickness. Defaults to theme frame border width. |
 | `border_spacing` | `int` | `5` | Inner padding between the table border and the cells. |
@@ -99,7 +160,7 @@ app.mainloop()
 
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `values` | `list[list[Any]] \| None` | `None` | 2D list of row records representing the dataset. When `headers` is omitted, the length of the first row determines the column count. |
+| `values` | `list[list[Any]] \| None` | `None` | 2D list of row records representing the dataset. When `headers` is omitted, the length of the first row determines the column count. Replacing `values` via `configure(values=...)` resets all internal `row_id` values to `0..N-1` (rebuild any external `row_id` mapping dicts afterwards) and clears sort state, custom cell text colors, selection, and vertical scroll position. |
 | `show_columns` | `bool \| dict[int \| str, bool]` | `True` | *(Scoped Attribute)* Column visibility toggle. Accepts a boolean (e.g. `False`) or a dict for per-column overrides by index or header title (e.g. `{"default": True, 0: False, "Salary": False}`). Hidden columns are not displayed, but their data remains in the table. Defaults to `True`. |
 | `column_widths` | `int \| str \| dict \| None` | `None` | *(Scoped Attribute)* Column widths in logical pixels or `"auto"` flex space. When `None` (default) or `"auto"`, columns flex with window resizing until manually resized. Accepts an int (e.g. `120`), `"auto"`, or a dict for per-column overrides by index or header title (e.g. `{"default": "auto", 0: 90, "Age": 130}`). |
 | `sort_key` | `str \| Callable \| dict \| None` | `None` | *(Scoped Attribute)* Key for column sorting (`"str"`, `"int"`, `"float"`, `"date"`, or any custom `Callable`). Accepts a single sort key (e.g. `"int"`) or a dict for per-column overrides by index or header title (e.g. `{"default": "str", 0: "int", "Age": "int"}`). Defaults to `"str"`. |
@@ -121,7 +182,7 @@ app.mainloop()
 | `selected_color` | `str \| tuple[str, str] \| None` | `None` | Highlight fill color for selected items (single color or `(light, dark)` tuple). Defaults to active theme button color. |
 | `selected_text_color` | `str \| tuple[str, str] \| None` | `None` | Text color for selected items (single color or `(light, dark)` tuple). Defaults to active theme button text color. |
 | `command` | `Callable \| None` | `None` | Callback fired whenever selection changes: `def on_select(items): ...`. Passes `list[int]` of `display_row` indexes when `selection_target="row"`, or `list[tuple[int, int]]` of `(display_row, col)` coordinates when `selection_target="cell"`. |
-| `on_cell_double_click` | `Callable[[int, int], None] \| None` | `None` | Callback fired on mouse double-click of any non-editable cell (including image columns): `def on_double_click(row_id, col): ...` |
+| `on_cell_double_click` | `Callable[[int, int], None] \| None` | `None` | Callback fired on mouse double-click of any non-editable cell (including image columns): `def on_double_click(row_id, col): ...`. `row_id` is `CTkTable`'s internal row identifier, not a database primary key. |
 | `copyable` | `bool` | `False` | Master toggle for interactive `Ctrl+C` clipboard copying. Disabled by default. Copies only visible text: formatted text for formatted columns, and label text for image columns. |
 
 ### In-Place Cell Editing & Formatting
@@ -129,8 +190,16 @@ app.mainloop()
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `editable` | `bool \| dict[int \| str, bool]` | `False` | *(Scoped Attribute)* In-place cell editing control. Accepts a single boolean (e.g. `True`) or a dict for per-column overrides by index or header title (e.g. `{"default": True, 0: False, "ID": False}`). Defaults to `False`. Columns with custom formatters are read-only by default unless explicitly configured in `editable`. If `"default"` is omitted in reconfigures, the active baseline is preserved. |
-| `on_cell_edit` | `Callable \| None` | `None` | Callback fired on edit commit: `def on_edit(row_id, col, old_val, new_val): ...` |
+| `on_cell_edit` | `Callable \| None` | `None` | Callback fired on edit commit: `def on_edit(row_id, col, old_val, new_val): ...`. `row_id` is `CTkTable`'s internal row identifier, not a database primary key; use `get_row_by_id(row_id)` to read the record's own key column. |
 | `formatters` | `Callable \| dict[int \| str, Callable] \| None` | `None` | *(Scoped Attribute)* Visual presentation transform for cell data. Accepts a callable or a dict mapping column indices or header titles to formatter functions (e.g. `{"Progress": lambda v: f"[{'=' * (v // 10):<10}]"}`). Transforms display text and clipboard export while keeping raw dataset values intact for sorting and math. Formatted columns are read-only by default. |
+
+#### Callback Identifier Reference
+
+| Callback | Identifier Passed |
+| :--- | :--- |
+| `command` | `display_row` (`list[int]` in `"row"` mode, `list[tuple[int, int]]` of `(display_row, col)` in `"cell"` mode) |
+| `on_cell_edit` | Internal `row_id` (`row_id, col, old_val, new_val`) |
+| `on_cell_double_click` | Internal `row_id` (`row_id, col`) |
 
 
 ---
@@ -289,7 +358,7 @@ table.set_header(1, "Full Name")
 ```
 
 #### `.get_row_id(display_row: int | Sequence[int]) -> int | list[int]`
-Translates one or multiple visual display row indexes to their permanent, immutable row IDs (assigned at load/insert time).
+Translates one or multiple display row indexes (0-based in the full current display order, unaffected by scrolling) to their internal row IDs (assigned sequentially at load/insert time, independent of column values, and reset on `configure(values=...)`).
 ```python
 # Pass a single visual row index:
 row_id = table.get_row_id(disp_row_index)  # e.g. disp_row_index = 0 --> row_id = 42
@@ -300,7 +369,7 @@ row_ids = table.get_row_id(selected_rows)  # e.g. [42, 105]
 ```
 
 #### `.get_display_row(row_id: int | Sequence[int]) -> int | list[int]`
-Translates one or multiple permanent row IDs to their current visual display row indexes on screen.
+Translates one or multiple internal row IDs to their current display row indexes (0-based in the full current display order, unaffected by scrolling).
 ```python
 # Pass a single row ID to locate where it sits right now:
 disp_row_index = table.get_display_row(42)
@@ -312,7 +381,7 @@ disp_row_indexes = table.get_display_row([42, 105])  # e.g. [0, 2]
 ```
 
 #### `.get_row_by_id(row_id: int) -> list[Any]`
-Returns a copy of the record values matching a specific permanent row ID, regardless of current visual sort or scroll position.
+Returns a copy of the record values matching a specific internal row ID (stable for the lifetime of the current dataset, reset on `configure(values=...)`), regardless of current display sort or scroll position.
 ```python
 record = table.get_row_by_id(42)  # Returns data for record 42 directly
 ```
@@ -397,7 +466,7 @@ table.clear_sort()
 ```
 
 #### `.freeze_sort() -> None`
-Freezes the current visual sorted order into the baseline dataset and resets the active sort state without altering any permanent `row_id` identities. Header sort arrows (▲ / ▼) are cleared, and inserting or editing cells will no longer trigger automatic re-sorting.
+Freezes the current visual sorted order into the baseline dataset and resets the active sort state without altering any internal `row_id` identities (stable for the lifetime of the current dataset). Header sort arrows (▲ / ▼) are cleared, and inserting or editing cells will no longer trigger automatic re-sorting.
 ```python
 table.sort_by(1, ascending=True)  # Sort by column 1
 table.freeze_sort()  # Freeze this visual layout as manual baseline
