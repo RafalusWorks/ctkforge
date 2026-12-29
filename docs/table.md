@@ -5,7 +5,8 @@ A fast, modern data table widget for CustomTkinter with built-in sorting, select
 > For practical recipes and usage walkthroughs, see the [CTkTable User Guide](table_user_guide.md).  
 
 
-![CTkTable Preview](assets/table_preview.webp)
+<img width="1280" height="720" alt="customtkinter-table-demo" src="https://github.com/user-attachments/assets/e16e0e28-af0c-4c37-be47-0d49667fbb42" />
+
 
 
 ---
