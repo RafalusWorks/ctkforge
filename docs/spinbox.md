@@ -2,7 +2,7 @@
 
 A compact, modern numeric entry widget for CustomTkinter featuring stacked vertical stepper buttons, keyboard navigation, and mouse wheel scrolling.
 
-https://github.com/user-attachments/assets/a9b0cb34-581f-47f6-b74c-b2cc3742fdcb
+<img width="1280" height="620" alt="customtkinter-spinbox-demo" src="https://github.com/user-attachments/assets/3f358ec3-5a72-41a4-98e7-3cfad726f96f" />
 
 ---
 
