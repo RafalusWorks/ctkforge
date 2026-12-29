@@ -8,6 +8,7 @@ A modern, DPI-aware modal dialog and alert popup for CustomTkinter with semantic
 
 > For practical recipes and usage walkthroughs, see the [CTkPopup User Guide](popup_user_guide.md).
 
+<img width="1280" height="720" alt="customtkinter-gallery-demo" src="https://github.com/user-attachments/assets/d04b427d-30a8-4769-a743-243d03b4cde9" />
 
 
 ---
