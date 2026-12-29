@@ -1,6 +1,6 @@
 # CTkPopup User Guide
 
-A modern, DPI-aware modal dialog and alert popup library for CustomTkinter.
+CTkPopup is a modern, DPI-aware CustomTkinter popup messagebox and modal dialog widget.
 
 > For technical signatures, default values, and parameter types, see the [CTkPopup API Reference](popup.md).
 
@@ -160,7 +160,7 @@ popup = CTkPopup(
     text="Launch rocket?",
     buttons=["Launch", "Abort"],
     default_button="Launch",  # Bound to <Return>
-    cancel_button="Abort",   # Bound to <Escape> and window close 'X'
+    cancel_button="Abort",  # Bound to <Escape> and window close 'X'
 )
 ```
 

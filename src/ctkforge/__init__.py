@@ -10,16 +10,18 @@ from ctkforge.debug import (
     is_debug_mode,
     print_window_telemetry,
 )
+from ctkforge.gallery import CTkGallery
 from ctkforge.geometry import scale, unscale
 from ctkforge.popup import CTkPopup
 from ctkforge.resources import resource_path
 from ctkforge.spinbox import CTkSpinbox
 from ctkforge.table import CTkTable
 
-__version__ = "0.4.2"
+__version__ = "0.5.0"
 
 __all__ = [
     "DEBUG_BANNER",
+    "CTkGallery",
     "CTkPopup",
     "CTkSpinbox",
     "CTkTable",

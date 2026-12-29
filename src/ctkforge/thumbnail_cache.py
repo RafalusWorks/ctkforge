@@ -13,9 +13,11 @@ from typing import Any, Final
 from PIL import Image, ImageDraw, ImageOps, ImageTk, UnidentifiedImageError
 
 from ctkforge.resources import resource_path
-from ctkforge.table.constants import DEFAULT_IMAGE_CACHE_SIZE
+
+DEFAULT_IMAGE_CACHE_SIZE: Final[int] = 256
 
 __all__ = [
+    "DEFAULT_IMAGE_CACHE_SIZE",
     "ThumbnailCache",
     "extract_image_sort_key",
     "parse_image_cell",

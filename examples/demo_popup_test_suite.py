@@ -41,180 +41,27 @@ DELAY_TIME_SECONDS: int = 5
 class DemoApp(ctk.CTk):
     """Main interactive showcase window."""
 
+    # --- 1. Window & State ---
+    # Set up the main window, starting dimensions, close handler, and layout grid.
     def __init__(self) -> None:
         super().__init__()
 
         self.title("CTkPopup Feature Showcase & Visual Testing")
         self.geometry(f"{APP_INITIAL_WIDTH}x{APP_INITIAL_HEIGHT}")
         self.minsize(APP_MIN_WIDTH, APP_MIN_HEIGHT)
-
-        # Graceful close protocol: quit() breaks Tcl event loop so Python doesn't hang in mainloop
         self.protocol("WM_DELETE_WINDOW", self._on_closing)
 
-        # Main layout
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(1, weight=1)
 
-        # Header bar
-        header = ctk.CTkFrame(self, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", padx=24, pady=(20, 10))
-        header.grid_columnconfigure(0, weight=1)
+        self._build_header()
+        self._build_test_sections()
+        self._build_footer()
 
-        title_label = ctk.CTkLabel(
-            header,
-            text="CTkPopup Interactive Test Suite",
-            font=ctk.CTkFont(size=22, weight="bold"),
-        )
-        title_label.grid(row=0, column=0, sticky="w")
-
-        # Theme toggle switch
-        self.theme_switch = ctk.CTkSwitch(
-            header,
-            text="Dark Mode",
-            command=self._toggle_theme,
-            onvalue="Dark",
-            offvalue="Light",
-        )
-        self.theme_switch.select()
-        self.theme_switch.grid(row=0, column=1, sticky="e")
-
-        # Main content scrollable container
-        container = ctk.CTkScrollableFrame(self)
-        container.grid(row=1, column=0, sticky="nsew", padx=24, pady=10)
-        container.grid_columnconfigure((0, 1), weight=1)
-
-        # Section 1: Presets
-        self._add_section_header(container, "1. Core Presets (The Single CTkPopup Habit)", row=0)
-
-        ctk.CTkButton(
-            container,
-            text="Show Info",
-            command=lambda: self._log(
-                CTkPopup(
-                    master=self,
-                    title="Update Available",
-                    text="A new version of the software is ready to download.",
-                    preset="info",
-                ).get()
-            ),
-        ).grid(row=1, column=0, padx=10, pady=6, sticky="ew")
-
-        ctk.CTkButton(
-            container,
-            text="Show Warning",
-            command=lambda: self._log(
-                CTkPopup(
-                    master=self,
-                    title="Low Disk Space",
-                    text="Your primary SSD has less than 2 GB remaining.",
-                    preset="warning",
-                ).get()
-            ),
-        ).grid(row=1, column=1, padx=10, pady=6, sticky="ew")
-
-        ctk.CTkButton(
-            container,
-            text="Show Error",
-            command=lambda: self._log(
-                CTkPopup(
-                    master=self,
-                    title="Network Timeout",
-                    text="Failed to connect to the authentication server.",
-                    preset="error",
-                ).get()
-            ),
-        ).grid(row=2, column=0, padx=10, pady=6, sticky="ew")
-
-        ctk.CTkButton(
-            container,
-            text="Ask Question (Yes/No)",
-            command=lambda: self._log(
-                CTkPopup(
-                    master=self,
-                    title="Confirm Overwrite",
-                    text="A file with this name already exists. Overwrite it?",
-                    preset="question",
-                ).get()
-            ),
-        ).grid(row=2, column=1, padx=10, pady=6, sticky="ew")
-
-        ctk.CTkButton(
-            container,
-            text="Show Success",
-            command=lambda: self._log(
-                CTkPopup(
-                    master=self,
-                    title="Export Complete",
-                    text="All 1,420 rows exported to CSV successfully.",
-                    preset="success",
-                ).get()
-            ),
-        ).grid(row=3, column=0, padx=10, pady=6, sticky="ew")
-
-        # Section 2: Semantic Roles & Custom Buttons
-        self._add_section_header(container, "2. Semantic Roles & Custom Button Lists", row=4)
-
-        ctk.CTkButton(
-            container,
-            text="Destructive Action (Danger Red)",
-            command=self._test_destructive,
-        ).grid(row=5, column=0, padx=10, pady=6, sticky="ew")
-
-        ctk.CTkButton(
-            container,
-            text="3-Button File Conflict (Keep Both / Overwrite / Cancel)",
-            command=self._test_three_buttons,
-        ).grid(row=5, column=1, padx=10, pady=6, sticky="ew")
-
-        # Section 3: Visual Height Calibration (300px Threshold Test)
-        self._add_section_header(container, "3. Visual Height Calibration (300px Rule)", row=6)
-
-        ctk.CTkButton(
-            container,
-            text="Short Message (< 300px: Clean CTkLabel)",
-            command=self._test_short_message,
-        ).grid(row=7, column=0, padx=10, pady=6, sticky="ew")
-
-        ctk.CTkButton(
-            container,
-            text="Long Message (> 300px: Copyable CTkTextbox)",
-            command=self._test_long_traceback,
-        ).grid(row=7, column=1, padx=10, pady=6, sticky="ew")
-
-        # Section 4: Asynchronous & Delayed Screen Centering Tests
-        self._add_section_header(container, "4. Async Mode & Delayed Screen Centering", row=8)
-
-        ctk.CTkButton(
-            container,
-            text="Launch Non-Blocking Async",
-            command=self._test_async_callback,
-        ).grid(row=9, column=0, padx=10, pady=6, sticky="ew")
-
-        ctk.CTkButton(
-            container,
-            text=f"Launch Delayed Popup ({DELAY_TIME_SECONDS}s)",
-            command=self._test_delayed_popup,
-            fg_color=("#D97706", "#B45309"),
-            hover_color=("#B45309", "#92400E"),
-        ).grid(row=9, column=1, padx=10, pady=6, sticky="ew")
-
-        # Footer Status Log
-        footer = ctk.CTkFrame(self, height=48)
-        footer.grid(row=2, column=0, sticky="ew", padx=24, pady=(6, 20))
-        footer.grid_columnconfigure(1, weight=1)
-
-        status_title = ctk.CTkLabel(footer, text="Last Return Value:", font=ctk.CTkFont(weight="bold"))
-        status_title.grid(row=0, column=0, padx=(16, 8), pady=12)
-
-        self.status_display = ctk.CTkLabel(
-            footer,
-            text="None (Click any button above to test)",
-            text_color=("gray30", "gray70"),
-        )
-        self.status_display.grid(row=0, column=1, sticky="w", padx=8, pady=12)
-
+    # --- 2. Callbacks & Helpers ---
+    # All functions triggered by the theme switch, popup test buttons, and window close.
     def _add_section_header(self, parent: ctk.CTkFrame, title: str, row: int) -> None:
-        """Helper to create a visually distinct section divider."""
+        """Create a visually distinct section divider."""
         header = ctk.CTkLabel(
             parent,
             text=title,
@@ -341,16 +188,178 @@ class DemoApp(ctk.CTk):
         _tick(DELAY_TIME_SECONDS)
 
     def _on_closing(self) -> None:
-        """Gracefully terminate mainloop and destroy window.
-
-        Calling quit() breaks out of Tkinter's C event loop immediately so
-        Python does not hang waiting inside mainloop() after window close.
-        """
+        """Stop the event loop immediately and destroy window resources."""
         self.quit()
         self.destroy()
 
+    # --- 3. Top Bar (Title & Theme Switch) ---
+    # Title on the left and appearance mode switch on the right.
+    def _build_header(self) -> None:
+        """Create the top header bar."""
+        header = ctk.CTkFrame(self, fg_color="transparent")
+        header.grid(row=0, column=0, sticky="ew", padx=24, pady=(20, 10))
+        header.grid_columnconfigure(0, weight=1)
 
+        title_label = ctk.CTkLabel(
+            header,
+            text="CTkPopup Interactive Test Suite",
+            font=ctk.CTkFont(size=22, weight="bold"),
+        )
+        title_label.grid(row=0, column=0, sticky="w")
+
+        self.theme_switch = ctk.CTkSwitch(
+            header,
+            text="Dark Mode",
+            command=self._toggle_theme,
+            onvalue="Dark",
+            offvalue="Light",
+        )
+        self.theme_switch.select()
+        self.theme_switch.grid(row=0, column=1, sticky="e")
+
+    # --- 4. Main Content Area (Popup Test Buttons) ---
+    # Scrollable grid containing the four grouped popup test sections.
+    def _build_test_sections(self) -> None:
+        """Create the scrollable container of interactive popup test buttons."""
+        container = ctk.CTkScrollableFrame(self)
+        container.grid(row=1, column=0, sticky="nsew", padx=24, pady=10)
+        container.grid_columnconfigure((0, 1), weight=1)
+
+        # Group 1: Presets
+        self._add_section_header(container, "1. Core Presets (The Single CTkPopup Habit)", row=0)
+
+        ctk.CTkButton(
+            container,
+            text="Show Info",
+            command=lambda: self._log(
+                CTkPopup(
+                    master=self,
+                    title="Update Available",
+                    text="A new version of the software is ready to download.",
+                    preset="info",
+                ).get()
+            ),
+        ).grid(row=1, column=0, padx=10, pady=6, sticky="ew")
+
+        ctk.CTkButton(
+            container,
+            text="Show Warning",
+            command=lambda: self._log(
+                CTkPopup(
+                    master=self,
+                    title="Low Disk Space",
+                    text="Your primary SSD has less than 2 GB remaining.",
+                    preset="warning",
+                ).get()
+            ),
+        ).grid(row=1, column=1, padx=10, pady=6, sticky="ew")
+
+        ctk.CTkButton(
+            container,
+            text="Show Error",
+            command=lambda: self._log(
+                CTkPopup(
+                    master=self,
+                    title="Network Timeout",
+                    text="Failed to connect to the authentication server.",
+                    preset="error",
+                ).get()
+            ),
+        ).grid(row=2, column=0, padx=10, pady=6, sticky="ew")
+
+        ctk.CTkButton(
+            container,
+            text="Ask Question (Yes/No)",
+            command=lambda: self._log(
+                CTkPopup(
+                    master=self,
+                    title="Confirm Overwrite",
+                    text="A file with this name already exists. Overwrite it?",
+                    preset="question",
+                ).get()
+            ),
+        ).grid(row=2, column=1, padx=10, pady=6, sticky="ew")
+
+        ctk.CTkButton(
+            container,
+            text="Show Success",
+            command=lambda: self._log(
+                CTkPopup(
+                    master=self,
+                    title="Export Complete",
+                    text="All 1,420 rows exported to CSV successfully.",
+                    preset="success",
+                ).get()
+            ),
+        ).grid(row=3, column=0, padx=10, pady=6, sticky="ew")
+
+        # Group 2: Semantic Roles & Custom Buttons
+        self._add_section_header(container, "2. Semantic Roles & Custom Button Lists", row=4)
+
+        ctk.CTkButton(
+            container,
+            text="Destructive Action (Danger Red)",
+            command=self._test_destructive,
+        ).grid(row=5, column=0, padx=10, pady=6, sticky="ew")
+
+        ctk.CTkButton(
+            container,
+            text="3-Button File Conflict (Keep Both / Overwrite / Cancel)",
+            command=self._test_three_buttons,
+        ).grid(row=5, column=1, padx=10, pady=6, sticky="ew")
+
+        # Group 3: Visual Height Calibration (300px Threshold Test)
+        self._add_section_header(container, "3. Visual Height Calibration (300px Rule)", row=6)
+
+        ctk.CTkButton(
+            container,
+            text="Short Message (< 300px: Clean CTkLabel)",
+            command=self._test_short_message,
+        ).grid(row=7, column=0, padx=10, pady=6, sticky="ew")
+
+        ctk.CTkButton(
+            container,
+            text="Long Message (> 300px: Copyable CTkTextbox)",
+            command=self._test_long_traceback,
+        ).grid(row=7, column=1, padx=10, pady=6, sticky="ew")
+
+        # Group 4: Asynchronous & Delayed Screen Centering Tests
+        self._add_section_header(container, "4. Async Mode & Delayed Screen Centering", row=8)
+
+        ctk.CTkButton(
+            container,
+            text="Launch Non-Blocking Async",
+            command=self._test_async_callback,
+        ).grid(row=9, column=0, padx=10, pady=6, sticky="ew")
+
+        ctk.CTkButton(
+            container,
+            text=f"Launch Delayed Popup ({DELAY_TIME_SECONDS}s)",
+            command=self._test_delayed_popup,
+            fg_color=("#D97706", "#B45309"),
+            hover_color=("#B45309", "#92400E"),
+        ).grid(row=9, column=1, padx=10, pady=6, sticky="ew")
+
+    # --- 5. Bottom Status Bar ---
+    # Footer readout displaying the most recent popup return value.
+    def _build_footer(self) -> None:
+        """Create the bottom status bar."""
+        footer = ctk.CTkFrame(self, height=48)
+        footer.grid(row=2, column=0, sticky="ew", padx=24, pady=(6, 20))
+        footer.grid_columnconfigure(1, weight=1)
+
+        status_title = ctk.CTkLabel(footer, text="Last Return Value:", font=ctk.CTkFont(weight="bold"))
+        status_title.grid(row=0, column=0, padx=(16, 8), pady=12)
+
+        self.status_display = ctk.CTkLabel(
+            footer,
+            text="None (Click any button above to test)",
+            text_color=("gray30", "gray70"),
+        )
+        self.status_display.grid(row=0, column=1, sticky="w", padx=8, pady=12)
+
+
+# --- 6. Initial State & Event Loop ---
 if __name__ == "__main__":
     app = DemoApp()
-    # enable_debug_mode(app)  # Enables debug mode if the module is imported
     app.mainloop()

@@ -1,10 +1,11 @@
-# CTkPopup API Reference
+# CustomTkinter Popup Messagebox (CTkPopup)
 
 A modern, DPI-aware modal dialog and alert popup for CustomTkinter with semantic button roles, automatic scrolling for long messages, and preset themes.
 
-> For practical recipes and usage walkthroughs, see the [CTkPopup User Guide](popup_user_guide.md).
+<img width="780" height="476" alt="CustomTkinter popup messagebox (CTkPopup) demo showing preset themes, button roles, and scrolling" src="https://github.com/user-attachments/assets/16a2ac7f-1615-42cc-8483-47b262e889e6" />
 
-![CTkPopup Preview](assets/popup_preview.jpg)
+
+> For practical recipes and usage walkthroughs, see the [CTkPopup User Guide](popup_user_guide.md).
 
 ---
 

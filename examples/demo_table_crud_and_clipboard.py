@@ -138,6 +138,8 @@ def generate_mock_data(row_count: int) -> list[list[Any]]:
 class TableDemoApp(ctk.CTk):
     """Interactive desktop verification harness for CTkTable Phase 5."""
 
+    # --- 1. Window & State ---
+    # Set up the main window, dimensions, layout grid, and shared runtime state.
     def __init__(self) -> None:
         super().__init__()
         ctk.set_appearance_mode("Dark")
@@ -160,177 +162,8 @@ class TableDemoApp(ctk.CTk):
         self._build_clipboard_preview_bar()
         self._build_status_bar()
 
-    def _build_header(self) -> None:
-        """Create the standardized top-left header bar."""
-        header_frame = ctk.CTkFrame(self, fg_color="transparent")
-        header_frame.grid(row=0, column=0, sticky="ew", padx=20, pady=(15, 5))
-
-        title_label = ctk.CTkLabel(
-            header_frame,
-            text=APPLICATION_NAME,
-            font=ctk.CTkFont(size=20, weight="bold"),
-        )
-        title_label.pack(side="left", padx=(0, 6))
-
-        separator_label = ctk.CTkLabel(
-            header_frame,
-            text="-",
-            font=ctk.CTkFont(size=14),
-            text_color="gray60",
-        )
-        separator_label.pack(side="left", padx=(0, 6))
-
-        tagline_label = ctk.CTkLabel(
-            header_frame,
-            text=APPLICATION_TAGLINE,
-            font=ctk.CTkFont(size=13, slant="italic"),
-            text_color="gray70",
-        )
-        tagline_label.pack(side="left")
-
-    def _build_toolbar(self) -> None:
-        """Create controls for CRUD, clipboard, target selection, and appearance."""
-        toolbar = ctk.CTkFrame(self, fg_color="transparent")
-        toolbar.grid(row=1, column=0, sticky="ew", padx=20, pady=(5, 10))
-
-        # Target selection (Row vs Cell)
-        target_label = ctk.CTkLabel(toolbar, text="Select Target:", font=ctk.CTkFont(size=12, weight="bold"))
-        target_label.pack(side="left", padx=(0, 5))
-
-        self._target_seg = ctk.CTkSegmentedButton(
-            toolbar,
-            values=["Row", "Cell"],
-            command=self._on_target_changed,
-            width=110,
-        )
-        self._target_seg.set("Row")
-        self._target_seg.pack(side="left", padx=(0, 10))
-
-        # CRUD actions
-        btn_insert = ctk.CTkButton(
-            toolbar,
-            text="+ Insert Row",
-            width=105,
-            fg_color="#2e7d32",
-            hover_color="#1b5e20",
-            command=self._insert_sample_row,
-        )
-        btn_insert.pack(side="left", padx=(0, 6))
-
-        btn_delete = ctk.CTkButton(
-            toolbar,
-            text="- Delete Row",
-            width=105,
-            fg_color="#c62828",
-            hover_color="#b71c1c",
-            command=self._delete_selected_rows,
-        )
-        btn_delete.pack(side="left", padx=(0, 6))
-
-        btn_copy = ctk.CTkButton(
-            toolbar,
-            text="Copy (Ctrl+C)",
-            width=110,
-            command=self._trigger_copy,
-        )
-        btn_copy.pack(side="left", padx=(0, 10))
-
-        # Theme toggle
-        self._mode_switch = ctk.CTkSwitch(
-            toolbar,
-            text="Light Mode",
-            command=self._toggle_theme,
-        )
-        self._mode_switch.pack(side="right")
-
-    def _build_table_viewport(self) -> None:
-        """Instantiate the CTkTable widget with 50,000 records and Phase 5 features."""
-        initial_data = generate_mock_data(50_000)
-
-        # Allow editing on Customer, Email, Category, SKU, Quantity, Unit Price
-        editable_cols = {c: True for c in [2, 3, 4, 5, 6, 7]}
-
-        self._table = CTkTable(
-            self,
-            values=initial_data,
-            headers=TABLE_HEADERS,
-            column_widths=COLUMN_WIDTHS,
-            sort_key=TABLE_SORT_KEY,
-            editable=editable_cols,
-            on_cell_edit=self._on_cell_edited,
-            row_height=28,
-            header_height=32,
-            selection_target="row",
-            selection_mode="extended",
-            copyable=True,
-            alternate_row_color=("gray92", "gray14"),
-            corner_radius=5,
-            border_width=1,
-            header_sortable={0: False, 1: False},
-            command=self._on_table_selection,
-        )
-        self._table.grid(row=2, column=0, sticky="nsew", padx=20, pady=(0, 8))
-
-        # User-level keybindings:
-        self._table.bind("<F2>", lambda _event: self._table.edit_focused_cell())
-        self._table.bind("<Delete>", lambda _event: self._delete_selected_rows())
-        self._table.bind("<Control-c>", lambda _event: self._trigger_copy(), add="+")
-        self._table.bind("<Control-C>", lambda _event: self._trigger_copy(), add="+")
-        self.bind("<Control-c>", lambda _event: self._trigger_copy())
-        self.bind("<Control-C>", lambda _event: self._trigger_copy())
-
-        # Right-click context menu:
-        self._context_menu = tk.Menu(self, tearoff=0)
-        self._context_menu.add_command(label="Copy TSV (Ctrl+C)", command=self._trigger_copy)
-        self._context_menu.add_separator()
-        self._context_menu.add_command(label="Insert Row", command=self._insert_sample_row)
-        self._context_menu.add_command(label="Delete Row(s)", command=self._delete_selected_rows)
-        self._table.bind("<Button-3>", self._show_context_menu)
-
-    def _build_clipboard_preview_bar(self) -> None:
-        """Create a compact clipboard monitor panel showing last copied TSV snippet."""
-        clip_frame = ctk.CTkFrame(self, fg_color=("gray90", "gray18"), corner_radius=6)
-        clip_frame.grid(row=3, column=0, sticky="ew", padx=20, pady=(0, 8))
-
-        clip_title = ctk.CTkLabel(
-            clip_frame,
-            text="Clipboard Preview:",
-            font=ctk.CTkFont(size=11, weight="bold"),
-            text_color="gray60",
-        )
-        clip_title.pack(side="left", padx=(10, 8), pady=4)
-
-        self._clip_preview_label = ctk.CTkLabel(
-            clip_frame,
-            text="(Press Ctrl+C or Right-Click -> Copy to capture TSV)",
-            font=ctk.CTkFont(size=11),
-            text_color="gray75",
-            anchor="w",
-        )
-        self._clip_preview_label.pack(side="left", fill="x", expand=True, padx=(0, 10), pady=4)
-
-    def _build_status_bar(self) -> None:
-        """Create telemetry status bar displaying record counts, selection, and help."""
-        status_frame = ctk.CTkFrame(self, fg_color="transparent")
-        status_frame.grid(row=4, column=0, sticky="ew", padx=20, pady=(0, 12))
-
-        self._status_label = ctk.CTkLabel(
-            status_frame,
-            text="Ready. Ctrl+C to Copy | Del to Delete | Double-click or Enter to Edit",
-            font=ctk.CTkFont(size=12),
-            text_color="gray65",
-        )
-        self._status_label.pack(side="left")
-
-        scaling_val = self._get_window_scaling() if hasattr(self, "_get_window_scaling") else 1.0
-        self._telemetry_label = ctk.CTkLabel(
-            status_frame,
-            text=f"{len(self._table.get()):,} Records | DPI: {scaling_val * 100:.0f}%",
-            font=ctk.CTkFont(size=12),
-            text_color="gray55",
-        )
-        self._telemetry_label.pack(side="right")
-
+    # --- 2. Callbacks & Helpers ---
+    # All functions triggered by toolbar controls, keyboard shortcuts, and table events.
     def _update_record_count(self) -> None:
         """Update record count in the status telemetry."""
         scaling_val = self._get_window_scaling() if hasattr(self, "_get_window_scaling") else 1.0
@@ -481,7 +314,185 @@ class TableDemoApp(ctk.CTk):
         self.quit()
         self.destroy()
 
+    # --- 3. Top Bar (Header & Toolbar Controls) ---
+    # Title bar and action toolbar, with controls listed in left-to-right screen order.
+    def _build_header(self) -> None:
+        """Create the standardized top-left header bar."""
+        header_frame = ctk.CTkFrame(self, fg_color="transparent")
+        header_frame.grid(row=0, column=0, sticky="ew", padx=20, pady=(15, 5))
 
+        title_label = ctk.CTkLabel(
+            header_frame,
+            text=APPLICATION_NAME,
+            font=ctk.CTkFont(size=20, weight="bold"),
+        )
+        title_label.pack(side="left", padx=(0, 6))
+
+        separator_label = ctk.CTkLabel(
+            header_frame,
+            text="-",
+            font=ctk.CTkFont(size=14),
+            text_color="gray60",
+        )
+        separator_label.pack(side="left", padx=(0, 6))
+
+        tagline_label = ctk.CTkLabel(
+            header_frame,
+            text=APPLICATION_TAGLINE,
+            font=ctk.CTkFont(size=13, slant="italic"),
+            text_color="gray70",
+        )
+        tagline_label.pack(side="left")
+
+    def _build_toolbar(self) -> None:
+        """Create controls for CRUD, clipboard, target selection, and appearance."""
+        toolbar = ctk.CTkFrame(self, fg_color="transparent")
+        toolbar.grid(row=1, column=0, sticky="ew", padx=20, pady=(5, 10))
+
+        # Target selection (Row vs Cell)
+        target_label = ctk.CTkLabel(toolbar, text="Select Target:", font=ctk.CTkFont(size=12, weight="bold"))
+        target_label.pack(side="left", padx=(0, 5))
+
+        self._target_seg = ctk.CTkSegmentedButton(
+            toolbar,
+            values=["Row", "Cell"],
+            command=self._on_target_changed,
+            width=110,
+        )
+        self._target_seg.set("Row")
+        self._target_seg.pack(side="left", padx=(0, 10))
+
+        # CRUD actions
+        btn_insert = ctk.CTkButton(
+            toolbar,
+            text="+ Insert Row",
+            width=105,
+            fg_color="#2e7d32",
+            hover_color="#1b5e20",
+            command=self._insert_sample_row,
+        )
+        btn_insert.pack(side="left", padx=(0, 6))
+
+        btn_delete = ctk.CTkButton(
+            toolbar,
+            text="- Delete Row",
+            width=105,
+            fg_color="#c62828",
+            hover_color="#b71c1c",
+            command=self._delete_selected_rows,
+        )
+        btn_delete.pack(side="left", padx=(0, 6))
+
+        btn_copy = ctk.CTkButton(
+            toolbar,
+            text="Copy (Ctrl+C)",
+            width=110,
+            command=self._trigger_copy,
+        )
+        btn_copy.pack(side="left", padx=(0, 10))
+
+        # Theme toggle
+        self._mode_switch = ctk.CTkSwitch(
+            toolbar,
+            text="Light Mode",
+            command=self._toggle_theme,
+        )
+        self._mode_switch.pack(side="right")
+
+    # --- 4. Main Content Area (Table & Context Menu) ---
+    # Primary 50,000-row table viewport, keyboard shortcuts, and right-click menu.
+    def _build_table_viewport(self) -> None:
+        """Instantiate the CTkTable widget with 50,000 records and Phase 5 features."""
+        initial_data = generate_mock_data(50_000)
+
+        # Allow editing on Customer, Email, Category, SKU, Quantity, Unit Price
+        editable_cols = {c: True for c in [2, 3, 4, 5, 6, 7]}
+
+        self._table = CTkTable(
+            self,
+            values=initial_data,
+            headers=TABLE_HEADERS,
+            column_widths=COLUMN_WIDTHS,
+            sort_key=TABLE_SORT_KEY,
+            editable=editable_cols,
+            on_cell_edit=self._on_cell_edited,
+            row_height=28,
+            header_height=32,
+            selection_target="row",
+            selection_mode="extended",
+            copyable=True,
+            alternate_row_color=("gray92", "gray14"),
+            corner_radius=5,
+            border_width=1,
+            header_sortable={0: False, 1: False},
+            command=self._on_table_selection,
+        )
+        self._table.grid(row=2, column=0, sticky="nsew", padx=20, pady=(0, 8))
+
+        # User-level keybindings
+        self._table.bind("<F2>", lambda _event: self._table.edit_focused_cell())
+        self._table.bind("<Delete>", lambda _event: self._delete_selected_rows())
+        self._table.bind("<Control-c>", lambda _event: self._trigger_copy(), add="+")
+        self._table.bind("<Control-C>", lambda _event: self._trigger_copy(), add="+")
+        self.bind("<Control-c>", lambda _event: self._trigger_copy())
+        self.bind("<Control-C>", lambda _event: self._trigger_copy())
+
+        # Right-click context menu
+        self._context_menu = tk.Menu(self, tearoff=0)
+        self._context_menu.add_command(label="Copy TSV (Ctrl+C)", command=self._trigger_copy)
+        self._context_menu.add_separator()
+        self._context_menu.add_command(label="Insert Row", command=self._insert_sample_row)
+        self._context_menu.add_command(label="Delete Row(s)", command=self._delete_selected_rows)
+        self._table.bind("<Button-3>", self._show_context_menu)
+
+    # --- 5. Bottom Status Bar (Clipboard Preview & Telemetry) ---
+    # Clipboard monitor strip and footer displaying record count, selection, and hints.
+    def _build_clipboard_preview_bar(self) -> None:
+        """Create a compact clipboard monitor panel showing last copied TSV snippet."""
+        clip_frame = ctk.CTkFrame(self, fg_color=("gray90", "gray18"), corner_radius=6)
+        clip_frame.grid(row=3, column=0, sticky="ew", padx=20, pady=(0, 8))
+
+        clip_title = ctk.CTkLabel(
+            clip_frame,
+            text="Clipboard Preview:",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            text_color="gray60",
+        )
+        clip_title.pack(side="left", padx=(10, 8), pady=4)
+
+        self._clip_preview_label = ctk.CTkLabel(
+            clip_frame,
+            text="(Press Ctrl+C or Right-Click -> Copy to capture TSV)",
+            font=ctk.CTkFont(size=11),
+            text_color="gray75",
+            anchor="w",
+        )
+        self._clip_preview_label.pack(side="left", fill="x", expand=True, padx=(0, 10), pady=4)
+
+    def _build_status_bar(self) -> None:
+        """Create telemetry status bar displaying record counts, selection, and help."""
+        status_frame = ctk.CTkFrame(self, fg_color="transparent")
+        status_frame.grid(row=4, column=0, sticky="ew", padx=20, pady=(0, 12))
+
+        self._status_label = ctk.CTkLabel(
+            status_frame,
+            text="Ready. Ctrl+C to Copy | Del to Delete | Double-click or Enter to Edit",
+            font=ctk.CTkFont(size=12),
+            text_color="gray65",
+        )
+        self._status_label.pack(side="left")
+
+        scaling_val = self._get_window_scaling() if hasattr(self, "_get_window_scaling") else 1.0
+        self._telemetry_label = ctk.CTkLabel(
+            status_frame,
+            text=f"{len(self._table.get()):,} Records | DPI: {scaling_val * 100:.0f}%",
+            font=ctk.CTkFont(size=12),
+            text_color="gray55",
+        )
+        self._telemetry_label.pack(side="right")
+
+
+# --- 6. Initial State & Event Loop ---
 if __name__ == "__main__":
     app = TableDemoApp()
     app.mainloop()

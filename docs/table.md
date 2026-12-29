@@ -1,11 +1,11 @@
-# CTkTable API Reference
+# CustomTkinter Table (CTkTable)
 
 A fast, modern data table widget for CustomTkinter with built-in sorting, selection, and in-place cell editing.
 
 > For practical recipes and usage walkthroughs, see the [CTkTable User Guide](table_user_guide.md).  
 
 
-![CTkTable Preview](assets/table_preview.webp)
+<img width="1280" height="720" alt="CustomTkinter table (CTkTable) demo showing sorting, selection, and in-place cell editing" src="https://github.com/user-attachments/assets/e16e0e28-af0c-4c37-be47-0d49667fbb42" />
 
 
 ---
@@ -18,7 +18,7 @@ A fast, modern data table widget for CustomTkinter with built-in sorting, select
    - [Column Headers](#column-headers)
    - [Dataset, Rows & Columns](#dataset-rows--columns)
    - [Selection & Interaction](#selection--interaction)
-   - [In-Place Cell Editing](#in-place-cell-editing)
+   - [In-Place Cell Editing & Formatting](#in-place-cell-editing--formatting)
 3. [Methods](#3-methods)
    - [Configuration & Inspection](#configuration--inspection)
    - [Data & Row Operations](#data--row-operations)

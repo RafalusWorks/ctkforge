@@ -1,0 +1,824 @@
+"""High-performance virtualized image gallery widget for CustomTkinter.
+
+Author: Rafalus
+Repository: https://github.com/RafalusWorks/ctkforge
+"""
+
+import tkinter as tk
+from collections.abc import Callable, Sequence
+from contextlib import suppress
+from typing import Any, Final, Literal, overload, override
+
+import customtkinter as ctk
+
+from ctkforge.gallery.canvas_renderer import GalleryRenderer
+from ctkforge.gallery.constants import (
+    DEFAULT_BORDER_SPACING,
+    DEFAULT_CARD_GAP,
+    DEFAULT_CARD_HEIGHT,
+    DEFAULT_CARD_WIDTH,
+    DEFAULT_GALLERY_HEIGHT,
+    DEFAULT_GALLERY_WIDTH,
+    DEFAULT_OVERSCAN_ROWS,
+    MIN_CARD_HEIGHT,
+    MIN_CARD_WIDTH,
+    TK_CONTROL_MASK,
+    TK_SHIFT_MASK,
+)
+from ctkforge.gallery.data_model import GalleryDataModel
+from ctkforge.gallery.keyboard_router import GalleryKeyboardRouter
+from ctkforge.gallery.layout import GalleryLayout, GridMetrics
+from ctkforge.gallery.scroll_controller import GalleryScrollController
+from ctkforge.gallery.selection_manager import GallerySelectionManager
+from ctkforge.gallery.style_resolver import STYLE_OPTIONS, GalleryStyleResolver
+from ctkforge.geometry import scale
+from ctkforge.image_controls import (
+    IMAGE_ACTION_ICON_GAP,
+    IMAGE_CELL_HORIZONTAL_PADDING,
+    IMAGE_CELL_VERTICAL_PADDING,
+    IMAGE_CHECKBOX_GAP,
+    IMAGE_CHECKBOX_HIT_PADDING,
+    IMAGE_CHECKBOX_SIZE,
+    IMAGE_LABEL_GAP,
+    ImageControlHit,
+    hit_test_image_controls,
+)
+from ctkforge.thumbnail_cache import DEFAULT_IMAGE_CACHE_SIZE, ThumbnailCache, parse_image_cell, resolve_image_label
+
+__all__ = ["CTkGallery"]
+
+_REDRAW_OPTIONS: Final[frozenset[str]] = frozenset(
+    {
+        "items",
+        "card_width",
+        "card_height",
+        "card_gap",
+        "border_spacing",
+        "selection_mode",
+        "checkboxes",
+        "expand_button",
+        "remove_button",
+        "formatter",
+    }
+)
+
+_REGRID_OPTIONS: Final[frozenset[str]] = frozenset({"border_spacing"})
+
+
+class CTkGallery(ctk.CTkFrame):
+    """A fast, auto-reflowing virtualized image card-grid widget for CustomTkinter."""
+
+    def __init__(
+        self,
+        master: Any,
+        # Widget Frame & Layout
+        width: int = DEFAULT_GALLERY_WIDTH,
+        height: int = DEFAULT_GALLERY_HEIGHT,
+        corner_radius: int | None = None,
+        border_width: int | None = None,
+        border_spacing: int = DEFAULT_BORDER_SPACING,
+        fg_color: str | tuple[str, str] | None = None,
+        border_color: str | tuple[str, str] | None = None,
+        # Dataset & Card Layout
+        items: Sequence[Any] | None = None,
+        card_width: int = DEFAULT_CARD_WIDTH,
+        card_height: int = DEFAULT_CARD_HEIGHT,
+        card_gap: int = DEFAULT_CARD_GAP,
+        card_color: str | tuple[str, str] | None = None,
+        card_border_color: str | tuple[str, str] | None = None,
+        card_hover_color: str | tuple[str, str] | None = None,
+        text_color: str | tuple[str, str] | None = None,
+        font: tuple[str, int] | ctk.CTkFont | str | None = None,
+        justify: Literal["left", "center", "right"] = "center",
+        # Selection & Interaction
+        selection_mode: Literal["single", "extended", "none"] = "single",
+        selected_color: str | tuple[str, str] | None = None,
+        selected_text_color: str | tuple[str, str] | None = None,
+        command: Callable[[list[int]], None] | None = None,
+        on_double_click: Callable[[int], None] | None = None,
+        # Top-Strip Controls, Formatting & Cache
+        checkboxes: bool = False,
+        expand_button: bool = False,
+        remove_button: bool = False,
+        on_check: Callable[[int, bool], None] | None = None,
+        on_expand: Callable[[int], None] | None = None,
+        on_remove: Callable[[int], None] | None = None,
+        formatter: Callable[[Any], Any] | None = None,
+        image_cache_size: int = DEFAULT_IMAGE_CACHE_SIZE,
+        **kwargs: Any,
+    ) -> None:
+        """Create an auto-reflowing virtualized gallery widget with thumbnails and top-strip controls."""
+        theme = ctk.ThemeManager.theme
+        resolved_corner_radius = theme["CTkFrame"]["corner_radius"] if corner_radius is None else corner_radius
+        resolved_border_width = theme["CTkFrame"]["border_width"] if border_width is None else border_width
+        resolved_fg_color = theme["CTkFrame"]["fg_color"] if fg_color is None else fg_color
+        resolved_border_color = theme["CTkFrame"]["border_color"] if border_color is None else border_color
+
+        self._border_spacing: int = max(0, int(border_spacing))
+        self._card_width: int = max(MIN_CARD_WIDTH, int(card_width))
+        self._card_height: int = max(MIN_CARD_HEIGHT, int(card_height))
+        self._card_gap: int = max(0, int(card_gap))
+        self._overscan_rows: int = DEFAULT_OVERSCAN_ROWS
+
+        self._checkboxes: bool = bool(checkboxes)
+        self._expand_button: bool = bool(expand_button)
+        self._remove_button: bool = bool(remove_button)
+        self.on_check: Callable[[int, bool], None] | None = on_check
+        self.on_expand: Callable[[int], None] | None = on_expand
+        self.on_remove: Callable[[int], None] | None = on_remove
+        self.command: Callable[[list[int]], None] | None = command
+        self.on_double_click: Callable[[int], None] | None = on_double_click
+        self._formatter: Callable[[Any], Any] | None = formatter if callable(formatter) else None
+        self._hovered_index: int | None = None
+        self._active_cursor: str = ""
+
+        super().__init__(
+            master,
+            width=width,
+            height=height,
+            corner_radius=resolved_corner_radius,
+            border_width=resolved_border_width,
+            fg_color=resolved_fg_color,
+            border_color=resolved_border_color,
+            **kwargs,
+        )
+
+        self._data_model = GalleryDataModel(items=items)
+        self._selection_manager = GallerySelectionManager(mode=selection_mode)
+        self._renderer = GalleryRenderer()
+        self._style = GalleryStyleResolver(
+            options={
+                "card_color": card_color,
+                "card_border_color": card_border_color,
+                "card_hover_color": card_hover_color,
+                "text_color": text_color,
+                "selected_color": selected_color,
+                "selected_text_color": selected_text_color,
+                "font": font,
+                "justify": justify,
+            },
+            default_border_color=resolved_border_color,
+            get_frame_color=lambda: self._fg_color,
+            apply_font_scaling=self._apply_font_scaling,
+        )
+
+        self._create_widgets()
+        self._thumbnail_cache = ThumbnailCache(master=self._canvas, max_size=image_cache_size)
+        self._scroll_controller = GalleryScrollController(
+            self._canvas,
+            self._v_scrollbar,
+            get_metrics=self._get_metrics,
+            get_item_count=lambda: self._data_model.item_count,
+            redraw=self._redraw,
+            on_viewport_resized=self._redraw,
+        )
+        self._keyboard_router = GalleryKeyboardRouter(
+            self._selection_manager,
+            get_item_count=lambda: self._data_model.item_count,
+            get_metrics=self._get_metrics,
+            get_page_row_count=self._scroll_controller.get_page_row_count,
+            scroll_to=self._scroll_controller.scroll_to,
+            select_all=self.select_all,
+            clear_selection=self.clear_selection,
+            notify_selection_changed=self._notify_command,
+            redraw=self._redraw,
+        )
+
+        self._option_setters = self._create_option_setters()
+        self._option_getters = self._create_option_getters()
+
+        self._re_grid_components()
+        self._setup_event_bindings()
+        self._update_colors()
+
+    # -------------------------------------------------------------------------
+    # Component Construction & Event Setup
+    # -------------------------------------------------------------------------
+
+    def _create_widgets(self) -> None:
+        """Build the virtualized body canvas and vertical scrollbar."""
+        self.grid_propagate(False)
+        self.grid_rowconfigure(0, weight=1)
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_columnconfigure(1, weight=0)
+
+        self._canvas = tk.Canvas(self, highlightthickness=0, bd=0, takefocus=1)
+        self._v_scrollbar = ctk.CTkScrollbar(self, orientation="vertical")
+
+    def _setup_event_bindings(self) -> None:
+        """Register scroll, click, hover, and keyboard listeners on the gallery canvas."""
+        self._scroll_controller.bind_events()
+        self._canvas.bind("<Button-1>", self._on_body_click)
+        self._canvas.bind("<Double-Button-1>", self._on_body_double_click)
+        self._canvas.bind("<Motion>", self._on_motion)
+        self._canvas.bind("<Leave>", self._on_leave)
+        self._keyboard_router.bind_to(self._canvas)
+
+    def _get_border_spacing(self) -> int:
+        """Return the scaled outer padding between frame border and inner viewport."""
+        border = int(self._border_width) if self._border_width else 0
+        return scale(self, self._border_spacing + border)
+
+    def _re_grid_components(self) -> None:
+        """Place the canvas and vertical scrollbar inside the container frame."""
+        spacing = self._get_border_spacing()
+        self._canvas.grid(row=0, column=0, sticky="nsew", padx=(spacing, 0), pady=(spacing, spacing))
+        self._v_scrollbar.grid(row=0, column=1, sticky="ns", padx=(0, spacing), pady=(spacing, spacing))
+
+    def _update_colors(self) -> None:
+        """Refresh resolved colors and apply the matching background to the canvas."""
+        self._style.update_colors()
+        self._canvas.configure(bg=self._style.get_canvas_background())
+
+    @override
+    def _set_appearance_mode(self, mode_string: str) -> None:
+        """Refresh colors and redraw when CustomTkinter switches Light/Dark mode."""
+        super()._set_appearance_mode(mode_string)
+        self._update_colors()
+        self._redraw()
+
+    @override
+    def _set_scaling(self, *args: Any, **kwargs: Any) -> None:
+        """Clear cached thumbnails, rescale fonts and spacing, and repaint on DPI change."""
+        super()._set_scaling(*args, **kwargs)
+        self._thumbnail_cache.clear()
+        self._style.update_fonts()
+        self._re_grid_components()
+        self._redraw()
+
+    # -------------------------------------------------------------------------
+    # Layout Geometry & Hit Testing
+    # -------------------------------------------------------------------------
+
+    def _get_metrics(self) -> GridMetrics:
+        """Compute current grid layout metrics using scaled card and gap sizes."""
+        canvas_w = max(1, self._canvas.winfo_width())
+        return GalleryLayout.calculate(
+            canvas_w=canvas_w,
+            card_w=scale(self, self._card_width),
+            card_h=scale(self, self._card_height),
+            base_gap=scale(self, self._card_gap),
+            item_count=self._data_model.item_count,
+        )
+
+    def _has_top_strip(self) -> bool:
+        """Return whether cards currently reserve space for top-strip controls."""
+        return self._checkboxes or self._expand_button or self._remove_button
+
+    def _hit_test_card_control(self, pixel_x: float, pixel_y: float) -> tuple[ImageControlHit, int] | None:
+        """Return (control_name, display_index) when the pointer hits an active card control."""
+        if not self._has_top_strip():
+            return None
+
+        metrics = self._get_metrics()
+        index = GalleryLayout.get_item_at(
+            metrics,
+            pixel_x,
+            pixel_y,
+            self._scroll_controller.scroll_y,
+            self._data_model.item_count,
+        )
+        if index is None:
+            return None
+
+        if parse_image_cell(self._data_model.get_item(index))[0] is None:
+            return None
+
+        x1, y1, x2, _ = GalleryLayout.get_card_rect(metrics, index, self._scroll_controller.scroll_y)
+        control_hit = hit_test_image_controls(
+            pixel_x,
+            pixel_y,
+            x_left=x1,
+            x_right=x2,
+            y_top=y1,
+            scaled_h_padding=scale(self, IMAGE_CELL_HORIZONTAL_PADDING),
+            scaled_v_padding=scale(self, IMAGE_CELL_VERTICAL_PADDING),
+            scaled_control_size=scale(self, IMAGE_CHECKBOX_SIZE),
+            scaled_action_gap=scale(self, IMAGE_ACTION_ICON_GAP),
+            hit_padding=scale(self, IMAGE_CHECKBOX_HIT_PADDING),
+            show_checkbox=self._checkboxes,
+            show_expand=self._expand_button,
+            show_remove=self._remove_button,
+        )
+        if control_hit is None:
+            return None
+        return (control_hit, index)
+
+    def _set_cursor(self, cursor: str) -> None:
+        """Update the canvas cursor only when it actually changes."""
+        if cursor == self._active_cursor:
+            return
+        self._active_cursor = cursor
+        with suppress(tk.TclError):
+            self._canvas.configure(cursor=cursor)
+
+    # -------------------------------------------------------------------------
+    # Mouse Event Handlers
+    # -------------------------------------------------------------------------
+
+    def _on_body_click(self, event: Any) -> None:
+        """Route top-strip control clicks or update card selection."""
+        with suppress(tk.TclError):
+            self._canvas.focus_set()
+
+        control_hit = self._hit_test_card_control(event.x, event.y)
+        if control_hit is not None:
+            control_name, index = control_hit
+            if control_name == "checkbox":
+                new_state, item_id = self._data_model.toggle_item_checked(index)
+                if self.on_check is not None:
+                    self.on_check(item_id, new_state)
+                self._redraw()
+            elif control_name == "expand":
+                item_id = self._data_model.get_item_id(index)
+                if self.on_expand is not None:
+                    self.on_expand(item_id)
+            elif control_name == "remove":
+                item_id = self._data_model.get_item_id(index)
+                if self.on_remove is not None:
+                    self.on_remove(item_id)
+            return
+
+        if self._selection_manager.mode == "none":
+            return
+
+        metrics = self._get_metrics()
+        index = GalleryLayout.get_item_at(
+            metrics,
+            event.x,
+            event.y,
+            self._scroll_controller.scroll_y,
+            self._data_model.item_count,
+        )
+        if index is None:
+            return
+
+        is_ctrl = bool(event.state & TK_CONTROL_MASK)
+        is_shift = bool(event.state & TK_SHIFT_MASK)
+        self._selection_manager.apply_click(index, is_ctrl=is_ctrl, is_shift=is_shift)
+        self._notify_command()
+        self._redraw()
+
+    def _on_body_double_click(self, event: Any) -> None:
+        """Fire on_double_click(item_id) when double-clicking a card outside its top-strip controls."""
+        if self._hit_test_card_control(event.x, event.y) is not None:
+            return
+        if self.on_double_click is None:
+            return
+
+        metrics = self._get_metrics()
+        index = GalleryLayout.get_item_at(
+            metrics,
+            event.x,
+            event.y,
+            self._scroll_controller.scroll_y,
+            self._data_model.item_count,
+        )
+        if index is None:
+            return
+
+        self.on_double_click(self._data_model.get_item_id(index))
+
+    def _on_motion(self, event: Any) -> None:
+        """Show a hand cursor over corner controls and track optional card hover highlight."""
+        control_hit = self._hit_test_card_control(event.x, event.y)
+        self._set_cursor("hand2" if control_hit is not None else "")
+
+        if not self._style.has_card_hover_color:
+            return
+
+        metrics = self._get_metrics()
+        new_hover = GalleryLayout.get_item_at(
+            metrics,
+            event.x,
+            event.y,
+            self._scroll_controller.scroll_y,
+            self._data_model.item_count,
+        )
+        if new_hover != self._hovered_index:
+            self._hovered_index = new_hover
+            self._redraw()
+
+    def _on_leave(self, _event: Any) -> None:
+        """Reset cursor and clear hover highlight when the pointer exits the canvas."""
+        self._set_cursor("")
+        if self._hovered_index is not None:
+            self._hovered_index = None
+            if self._style.has_card_hover_color:
+                self._redraw()
+
+    def _notify_command(self) -> None:
+        """Invoke the selection callback with the sorted list of selected display positions."""
+        if self.command is not None:
+            self.command(self.get_selected_items())
+
+    # -------------------------------------------------------------------------
+    # Rendering Orchestrator
+    # -------------------------------------------------------------------------
+
+    def _redraw(self) -> None:
+        """Render visible card rows and synchronize the vertical scrollbar."""
+        canvas_w = self._canvas.winfo_width()
+        canvas_h = self._canvas.winfo_height()
+        if canvas_w <= 1 or canvas_h <= 1:
+            return
+
+        metrics = self._get_metrics()
+        scroll_y = self._scroll_controller.scroll_y
+        start_row, end_row = GalleryLayout.get_visible_row_range(
+            metrics,
+            scroll_y,
+            canvas_h,
+            self._overscan_rows,
+        )
+
+        self._renderer.render(
+            canvas=self._canvas,
+            data_model=self._data_model,
+            selection_manager=self._selection_manager,
+            metrics=metrics,
+            start_row=start_row,
+            end_row=end_row,
+            scroll_y=scroll_y,
+            card_bg_hex=self._style.colors["card_bg"],
+            card_border_hex=self._style.colors["card_border"],
+            card_hover_hex=self._style.colors.get("card_hover"),
+            text_color_hex=self._style.colors["text"],
+            selected_bg_hex=self._style.colors["selected_bg"],
+            selected_text_hex=self._style.colors["selected_text"],
+            label_font=self._style.scaled_font,
+            label_font_obj=self._style.font_obj,
+            justify=self._style.justify,
+            hovered_index=self._hovered_index,
+            formatter=self._formatter,
+            thumbnail_cache=self._thumbnail_cache,
+            scaled_h_padding=scale(self, IMAGE_CELL_HORIZONTAL_PADDING),
+            scaled_v_padding=scale(self, IMAGE_CELL_VERTICAL_PADDING),
+            scaled_label_gap=scale(self, IMAGE_LABEL_GAP),
+            show_checkboxes=self._checkboxes,
+            show_expand=self._expand_button,
+            show_remove=self._remove_button,
+            scaled_control_size=scale(self, IMAGE_CHECKBOX_SIZE),
+            scaled_control_gap=scale(self, IMAGE_CHECKBOX_GAP),
+            scaled_action_gap=scale(self, IMAGE_ACTION_ICON_GAP),
+        )
+        self._renderer.sync_scrollbar(
+            v_scrollbar=self._v_scrollbar,
+            scroll_y=scroll_y,
+            total_content_height=metrics.total_height,
+            canvas_height=canvas_h,
+        )
+
+    # -------------------------------------------------------------------------
+    # Public Selection & Navigation API
+    # -------------------------------------------------------------------------
+
+    def get_selected_items(self) -> list[int]:
+        """Return sorted display positions of currently selected cards."""
+        return sorted(self._selection_manager.selected_items)
+
+    def select_item(self, index: int, notify: bool = True) -> None:
+        """Select the card at display position index."""
+        self._selection_manager.select_item(index, self._data_model.item_count)
+        if notify:
+            self._notify_command()
+        self._redraw()
+
+    def deselect_item(self, index: int, notify: bool = True) -> None:
+        """Deselect the card at display position index."""
+        self._selection_manager.deselect_item(index)
+        if notify:
+            self._notify_command()
+        self._redraw()
+
+    def select_all(self, notify: bool = True) -> None:
+        """Select every card when extended selection mode is active."""
+        self._selection_manager.select_all(self._data_model.item_count)
+        if notify:
+            self._notify_command()
+        self._redraw()
+
+    def clear_selection(self, notify: bool = True) -> None:
+        """Clear all active selections and focus outlines."""
+        self._selection_manager.clear()
+        if notify:
+            self._notify_command()
+        self._redraw()
+
+    def scroll_to(self, index: int) -> None:
+        """Scroll vertically so the card at index is fully visible."""
+        self._scroll_controller.scroll_to(index)
+
+    # -------------------------------------------------------------------------
+    # Public Checkboxes, Formatter & Cache API
+    # -------------------------------------------------------------------------
+
+    def get_checked_items(self) -> list[int]:
+        """Return checked display positions in current visual order."""
+        return self._data_model.get_checked_items()
+
+    def is_item_checked(self, index: int) -> bool:
+        """Return whether the card at display position index is checked."""
+        return self._data_model.is_item_checked(index)
+
+    def set_item_checked(
+        self,
+        index: int,
+        checked: bool,
+        notify: bool = False,
+        redraw: bool = True,
+    ) -> None:
+        """Set whether the card at display position index is checked."""
+        item_id = self._data_model.set_item_checked(index, bool(checked))
+        if notify and self.on_check is not None:
+            self.on_check(item_id, bool(checked))
+        if redraw:
+            self._redraw()
+
+    def clear_checked_items(self, redraw: bool = True) -> None:
+        """Uncheck every card in the gallery."""
+        self._data_model.clear_checked_items()
+        if redraw:
+            self._redraw()
+
+    def get_formatter(self) -> Callable[[Any], Any] | None:
+        """Return the active label formatter function, or None."""
+        return self._formatter
+
+    def set_formatter(self, formatter: Callable[[Any], Any] | None, redraw: bool = True) -> None:
+        """Assign or clear the label formatter without reloading cached thumbnails."""
+        self._formatter = formatter if callable(formatter) else None
+        if redraw:
+            self._redraw()
+
+    def clear_image_cache(self, redraw: bool = True) -> None:
+        """Clear cached thumbnails so images reload from disk on the next redraw."""
+        self._thumbnail_cache.clear()
+        if redraw:
+            self._redraw()
+
+    # -------------------------------------------------------------------------
+    # Public Data & Identity API
+    # -------------------------------------------------------------------------
+
+    def get(self, index: int | None = None) -> Any:
+        """Return a single item at index, or a copy of the full item list when index is None."""
+        if index is not None:
+            return self.get_item(index)
+        return self._data_model.get_all_items()
+
+    def get_item(self, index: int) -> Any:
+        """Return the raw item value at display position index."""
+        return self._data_model.get_item(index)
+
+    def get_formatted_label(self, index: int) -> str:
+        """Return the resolved label text displayed beneath the card at index."""
+        return resolve_image_label(self._data_model.get_item(index), self._formatter)
+
+    @overload
+    def get_item_id(self, display_item: int) -> int:
+        """Translate a single display position into its permanent item ID."""
+        ...
+
+    @overload
+    def get_item_id(self, display_item: Sequence[int]) -> list[int]:
+        """Translate multiple display positions into permanent item IDs."""
+        ...
+
+    def get_item_id(self, display_item: int | Sequence[int]) -> int | list[int]:
+        """Translate one or more display positions into permanent item IDs."""
+        if isinstance(display_item, (list, tuple, set)):
+            return [self._data_model.get_item_id(idx) for idx in display_item]
+        return self._data_model.get_item_id(display_item)
+
+    @overload
+    def get_display_item(self, item_id: int) -> int:
+        """Translate a single permanent item ID into its current display position."""
+        ...
+
+    @overload
+    def get_display_item(self, item_id: Sequence[int]) -> list[int]:
+        """Translate multiple permanent item IDs into current display positions."""
+        ...
+
+    def get_display_item(self, item_id: int | Sequence[int]) -> int | list[int]:
+        """Translate one or more permanent item IDs into current display positions."""
+        if isinstance(item_id, (list, tuple, set)):
+            return [self._data_model.get_display_item(i) for i in item_id]
+        return self._data_model.get_display_item(item_id)
+
+    def get_item_by_id(self, item_id: int) -> Any:
+        """Return the item value matching the permanent item ID."""
+        return self._data_model.get_item_by_id(item_id)
+
+    def insert_item(self, index: int | None = None, item: Any = None) -> int:
+        """Insert an item at display position index (or append if None) and return its position."""
+        insert_pos, _ = self._data_model.insert_item(index, item)
+        self._selection_manager.adjust_indexes_after_insert(insert_pos)
+        self._redraw()
+        return insert_pos
+
+    def update_item(self, index: int, item: Any) -> None:
+        """Replace the item at display position index while preserving its permanent item ID."""
+        self._data_model.update_item(index, item)
+        self._redraw()
+
+    def delete_items(self, item_indexes: list[int] | set[int] | int) -> None:
+        """Delete one or more items by display position and pull following cards forward."""
+        deleted_targets = self._data_model.delete_items(item_indexes)
+        if not deleted_targets:
+            return
+
+        self._selection_manager.adjust_indexes_after_delete(deleted_targets, self._data_model.item_count)
+        if self._hovered_index is not None and self._hovered_index >= self._data_model.item_count:
+            self._hovered_index = None
+        self._scroll_controller.clamp_vertical()
+        self._redraw()
+        self._notify_command()
+
+    # -------------------------------------------------------------------------
+    # Configuration & Event Binding
+    # -------------------------------------------------------------------------
+
+    @override
+    def cget(self, attribute_name: str) -> Any:
+        """Retrieve gallery widget configuration options."""
+        if hasattr(self, "_option_getters"):
+            getter = self._option_getters.get(attribute_name)
+            if getter is not None:
+                return getter()
+        if hasattr(self, "_style") and attribute_name in STYLE_OPTIONS:
+            return self._style.get_option(attribute_name)
+        return super().cget(attribute_name)
+
+    @override
+    def configure(self, require_redraw: bool = False, **kwargs: Any) -> None:
+        """Update gallery options and repaint in a single batched pass."""
+        needs_redraw = require_redraw
+        re_grid = False
+
+        for name, setter in self._option_setters.items():
+            if name not in kwargs:
+                continue
+            setter(kwargs.pop(name))
+            needs_redraw = needs_redraw or name in _REDRAW_OPTIONS
+            re_grid = re_grid or name in _REGRID_OPTIONS
+
+        style_options = {name: kwargs.pop(name) for name in STYLE_OPTIONS if name in kwargs}
+        if style_options:
+            font_changed = self._style.configure_options(style_options)
+            if font_changed:
+                self._thumbnail_cache.clear()
+            needs_redraw = True
+
+        if kwargs:
+            if "corner_radius" in kwargs or "border_width" in kwargs:
+                re_grid = True
+            super().configure(**kwargs)
+            self._update_colors()
+            needs_redraw = True
+
+        if re_grid:
+            self._re_grid_components()
+
+        if needs_redraw:
+            self._redraw()
+
+    @override
+    def bind(
+        self,
+        sequence: str | None = None,
+        command: Callable[[Any], Any] | None = None,
+        add: Literal["", "+"] | bool | None = True,
+    ) -> None:
+        """Bind an event sequence to both the outer frame and the internal canvas."""
+        super().bind(sequence, command, add=add)
+        if sequence and hasattr(self, "_canvas"):
+            self._canvas.bind(sequence, command, add=add)
+
+    # -------------------------------------------------------------------------
+    # Option Dispatch Tables
+    # -------------------------------------------------------------------------
+
+    def _create_option_getters(self) -> dict[str, Callable[[], Any]]:
+        """Map each gallery option name to the callable returning its current value."""
+        return {
+            "items": lambda: self._data_model.items,
+            "card_width": lambda: self._card_width,
+            "card_height": lambda: self._card_height,
+            "card_gap": lambda: self._card_gap,
+            "border_spacing": lambda: self._border_spacing,
+            "selection_mode": lambda: self._selection_manager.mode,
+            "checkboxes": lambda: self._checkboxes,
+            "expand_button": lambda: self._expand_button,
+            "remove_button": lambda: self._remove_button,
+            "on_check": lambda: self.on_check,
+            "on_expand": lambda: self.on_expand,
+            "on_remove": lambda: self.on_remove,
+            "command": lambda: self.command,
+            "on_double_click": lambda: self.on_double_click,
+            "formatter": lambda: self._formatter,
+            "image_cache_size": lambda: self._thumbnail_cache.max_size,
+        }
+
+    def _create_option_setters(self) -> dict[str, Callable[[Any], None]]:
+        """Map each gallery option name to the callable applying its new value."""
+        return {
+            "items": self._configure_items,
+            "card_width": self._configure_card_width,
+            "card_height": self._configure_card_height,
+            "card_gap": self._configure_card_gap,
+            "border_spacing": self._configure_border_spacing,
+            "selection_mode": self._selection_manager.set_mode,
+            "checkboxes": self._configure_checkboxes,
+            "expand_button": self._configure_expand_button,
+            "remove_button": self._configure_remove_button,
+            "on_check": self._configure_on_check,
+            "on_expand": self._configure_on_expand,
+            "on_remove": self._configure_on_remove,
+            "command": self._configure_command,
+            "on_double_click": self._configure_on_double_click,
+            "formatter": self._configure_formatter,
+            "image_cache_size": self._configure_image_cache_size,
+        }
+
+    def _configure_items(self, new_items: Sequence[Any] | None) -> None:
+        """Replace all items, clear selection and hover state, and reset scroll to top."""
+        self._data_model.reset_items(new_items)
+        self._selection_manager.clear()
+        self._hovered_index = None
+        self._scroll_controller.reset_vertical()
+
+    def _configure_card_width(self, card_width: int) -> None:
+        """Update card width and clear cached thumbnails when the width changes."""
+        new_width = max(MIN_CARD_WIDTH, int(card_width))
+        if new_width != self._card_width:
+            self._card_width = new_width
+            self._thumbnail_cache.clear()
+            self._scroll_controller.clamp_vertical()
+
+    def _configure_card_height(self, card_height: int) -> None:
+        """Update card height and clear cached thumbnails when the height changes."""
+        new_height = max(MIN_CARD_HEIGHT, int(card_height))
+        if new_height != self._card_height:
+            self._card_height = new_height
+            self._thumbnail_cache.clear()
+            self._scroll_controller.clamp_vertical()
+
+    def _configure_card_gap(self, card_gap: int) -> None:
+        """Update minimum gap between cards and clamp scroll position."""
+        self._card_gap = max(0, int(card_gap))
+        self._scroll_controller.clamp_vertical()
+
+    def _configure_border_spacing(self, border_spacing: int) -> None:
+        """Update outer spacing between the frame border and the inner viewport."""
+        self._border_spacing = max(0, int(border_spacing))
+
+    def _configure_checkboxes(self, enabled: bool) -> None:
+        """Toggle checkboxes and clear thumbnails only when top-strip reservation flips."""
+        had_strip = self._has_top_strip()
+        self._checkboxes = bool(enabled)
+        if self._has_top_strip() != had_strip:
+            self._thumbnail_cache.clear()
+
+    def _configure_expand_button(self, enabled: bool) -> None:
+        """Toggle expand button and clear thumbnails only when top-strip reservation flips."""
+        had_strip = self._has_top_strip()
+        self._expand_button = bool(enabled)
+        if self._has_top_strip() != had_strip:
+            self._thumbnail_cache.clear()
+
+    def _configure_remove_button(self, enabled: bool) -> None:
+        """Toggle remove button and clear thumbnails only when top-strip reservation flips."""
+        had_strip = self._has_top_strip()
+        self._remove_button = bool(enabled)
+        if self._has_top_strip() != had_strip:
+            self._thumbnail_cache.clear()
+
+    def _configure_on_check(self, callback: Callable[[int, bool], None] | None) -> None:
+        """Set the checkbox toggle callback."""
+        self.on_check = callback
+
+    def _configure_on_expand(self, callback: Callable[[int], None] | None) -> None:
+        """Set the expand button callback."""
+        self.on_expand = callback
+
+    def _configure_on_remove(self, callback: Callable[[int], None] | None) -> None:
+        """Set the remove button callback."""
+        self.on_remove = callback
+
+    def _configure_command(self, callback: Callable[[list[int]], None] | None) -> None:
+        """Set the selection change callback."""
+        self.command = callback
+
+    def _configure_on_double_click(self, callback: Callable[[int], None] | None) -> None:
+        """Set the card double-click callback."""
+        self.on_double_click = callback
+
+    def _configure_formatter(self, formatter: Callable[[Any], Any] | None) -> None:
+        """Update the label formatter without invalidating cached thumbnails."""
+        self._formatter = formatter if callable(formatter) else None
+
+    def _configure_image_cache_size(self, cache_size: int) -> None:
+        """Update the maximum number of thumbnails retained in memory."""
+        self._thumbnail_cache.set_max_size(cache_size)

@@ -1,6 +1,6 @@
 # CTkTable User Guide
 
-Comprehensive implementation guide for structuring, styling, configuring, and manipulating tabular data in `CTkTable`.
+Practical guide for building, styling, sorting, and editing data with the CustomTkinter table widget (`CTkTable`).
 
 > For technical signatures, default values, and parameter types, see the [CTkTable API Reference](table.md).
 

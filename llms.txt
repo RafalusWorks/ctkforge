@@ -1,6 +1,6 @@
 # ctkforge
 
-> CustomTkinter extension widgets for Python 3.12+: `CTkTable` (data table with sorting, selection, inline editing, formatters, and image columns), `CTkPopup` (modal dialogs and alerts), `CTkSpinbox` (numeric stepper), plus High-DPI and PyInstaller utilities.
+> CustomTkinter extension widgets for Python 3.12+: `CTkTable` (data table with sorting, selection, inline editing, formatters, and image columns), `CTkGallery` (virtualized auto-reflowing image card-grid), `CTkPopup` (modal dialogs and alerts), `CTkSpinbox` (numeric stepper), plus High-DPI and PyInstaller utilities.
 
 Install: `pip install ctkforge`
 
@@ -8,12 +8,14 @@ Repository: https://github.com/RafalusWorks/ctkforge
 
 ## Public Exports
 
-- `from ctkforge import CTkTable, CTkPopup, CTkSpinbox, resource_path, scale, unscale`
+- `from ctkforge import CTkTable, CTkGallery, CTkPopup, CTkSpinbox, resource_path, scale, unscale`
 
 ## Documentation
 
 - [CTkTable API Reference](docs/table.md): Constructor arguments, scoped attributes, methods, and properties.
 - [CTkTable User Guide](docs/table_user_guide.md): Recipes for layout, styling, sorting, editing, formatters, image columns, and clipboard behavior.
+- [CTkGallery API Reference](docs/gallery.md): Constructor arguments, methods, callbacks, and keyboard/mouse controls.
+- [CTkGallery User Guide](docs/gallery_user_guide.md): Explorer-style reflow, item shapes, corner controls, dynamic labels, host-side sorting, and `item_id` guidance.
 - [CTkPopup API Reference](docs/popup.md): Arguments, presets, semantic button roles, and methods.
 - [CTkPopup User Guide](docs/popup_user_guide.md): Dialog and confirmation walkthroughs.
 - [CTkSpinbox API Reference](docs/spinbox.md): Numeric range, stepping, theming, and callbacks.
@@ -22,20 +24,25 @@ Repository: https://github.com/RafalusWorks/ctkforge
 ## Key Rules for AI Agents
 
 - Use `CTkTable` instead of `ttk.Treeview` or widget grids inside `CTkScrollableFrame`.
+- Use `CTkGallery` instead of placing image cards inside `CTkScrollableFrame`.
 - Never call `ttk.Treeview` methods (`heading`, `column`, `item`, `see`). Use `headers`, `configure(...)`, `get_row` / `update_row`, and `scroll_to`.
-- `display_row` changes on sort/delete; `row_id` never changes. Translate with `get_row_id()`, `get_display_row()`, and `get_row_by_id()`.
+- `display_row` / `display_item` changes on sort/insert/delete; `row_id` / `item_id` never changes. Translate with `get_row_id()` / `get_display_row()` / `get_row_by_id()` on `CTkTable` and `get_item_id()` / `get_display_item()` / `get_item_by_id()` on `CTkGallery`.
+- `CTkGallery` top-strip callbacks receive permanent `item_id`: `on_check(item_id, checked)`, `on_expand(item_id)`, `on_remove(item_id)`, `on_double_click(item_id)`. Clicking `×` does not auto-delete.
+- `CTkGallery` uses host-side sorting: sort your list and pass it to `configure(items=...)`.
+- Shared image helpers live in `ctkforge.thumbnail_cache` and `ctkforge.image_controls` (not `ctkforge.table.thumbnail_cache`).
 - `on_cell_edit` signature: `(row_id: int, col: int, old_val: Any, new_val: Any) -> None`.
 - `on_cell_double_click` signature: `(row_id: int, col: int) -> None` (mouse double-click on non-editable cells only; does not fire on `Enter`).
 - Mark image columns with `column_types={"Photo": "image"}` (not `image_columns`). Image columns are always read-only, default to `120` px width, lock drag-resize/auto-fit, and sort by lowercase file name.
-- Image cells accept `str | Path`, `(path, label)` (`""` hides label without shifting thumbnail), or `None` / `""` (blank cell).
-- Formatters on `"image"` columns receive the extracted path (`str | Path`) so switching labels does not reload thumbnails. Do not perform uncached disk I/O inside formatters.
+- Image cells and gallery items accept `str | Path`, `(path, label)` (`""` hides label without shifting thumbnail), or `None` / `""` (blank cell/tile).
+- Formatters on `"image"` columns and `CTkGallery` receive the extracted path (`str | Path`) so switching labels does not reload thumbnails. Do not perform uncached disk I/O inside formatters.
 - `copyable` defaults to `False`. When `True`, `Ctrl+C` and `copy_selection()` copy only visible text: formatted text for formatted columns, and label text for image columns.
-- Schedule table updates from background threads on the main thread with `app.after(0, ...)`.
+- Schedule table/gallery updates from background threads on the main thread with `app.after(0, ...)`.
 - `CTkLabel.configure(image=None)` in CustomTkinter leaves the inner `tk.Label` image attached; clear `label._label.configure(image="")` before releasing your `CTkImage` reference.
 
 ## Examples
 
-- [demo_table_image_columns.py](examples/demo_table_image_columns.py): Image columns, dynamic label switching, preview panel, and `on_cell_double_click`.
+- [demo_gallery_basic.py](examples/demo_gallery_basic.py): 38-card auto-reflowing gallery, dynamic labels, host-side sorting, preview panel, and corner controls.
+- [demo_table_image.py](examples/demo_table_image.py): Image columns, dynamic label switching, preview panel, and `on_cell_double_click`.
 - [demo_table_column_styling.py](examples/demo_table_column_styling.py): Scoped styling, alignment, formatters, and visibility toggling.
 - [demo_table_crud_and_clipboard.py](examples/demo_table_crud_and_clipboard.py): Insert, update, delete, sorting, and clipboard export.
 - [demo_popup_basic.py](examples/demo_popup_basic.py): Standard alert and confirmation dialogs.

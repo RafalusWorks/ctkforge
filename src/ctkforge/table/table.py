@@ -13,6 +13,7 @@ from typing import Any, Final, Literal, overload, override
 import customtkinter as ctk
 
 from ctkforge.geometry import scale
+from ctkforge.image_controls import get_image_action_rects, get_image_checkbox_rect, hit_test_rect
 from ctkforge.table.canvas_renderer import TableRenderer
 from ctkforge.table.cell_editor import CellEditor
 from ctkforge.table.column_layout import ColumnLayoutManager
@@ -43,7 +44,7 @@ from ctkforge.table.keyboard_router import KeyboardRouter
 from ctkforge.table.scroll_controller import ScrollController
 from ctkforge.table.selection_manager import SelectionManager
 from ctkforge.table.style_resolver import STYLE_OPTIONS, StyleResolver
-from ctkforge.table.thumbnail_cache import ThumbnailCache, parse_image_cell, resolve_image_label
+from ctkforge.thumbnail_cache import ThumbnailCache, parse_image_cell, resolve_image_label
 
 __all__ = ["CTkTable"]
 
@@ -754,15 +755,14 @@ class CTkTable(ctk.CTkFrame):
         x_left = col_offsets[v_idx] - self._scroll_controller.scroll_x
         y_top = display_row * self._get_scaled_row_height() - self._scroll_controller.scroll_y
 
-        box_x1, box_y1, box_x2, box_y2 = TableRenderer.get_image_checkbox_rect(
+        checkbox_rect = get_image_checkbox_rect(
             x_left,
             y_top,
             scale(self, CELL_HORIZONTAL_PADDING),
             scale(self, IMAGE_CELL_VERTICAL_PADDING),
             scale(self, IMAGE_CHECKBOX_SIZE),
         )
-        pad = scale(self, IMAGE_CHECKBOX_HIT_PADDING)
-        if (box_x1 - pad) <= pixel_x <= (box_x2 + pad) and (box_y1 - pad) <= pixel_y <= (box_y2 + pad):
+        if hit_test_rect(pixel_x, pixel_y, checkbox_rect, scale(self, IMAGE_CHECKBOX_HIT_PADDING)):
             return (display_row, col)
         return None
 
@@ -798,7 +798,7 @@ class CTkTable(ctk.CTkFrame):
         x_right = col_offsets[v_idx + 1] - self._scroll_controller.scroll_x
         y_top = display_row * self._get_scaled_row_height() - self._scroll_controller.scroll_y
 
-        action_rects = TableRenderer.get_image_action_rects(
+        action_rects = get_image_action_rects(
             x_right,
             y_top,
             scale(self, CELL_HORIZONTAL_PADDING),
@@ -809,8 +809,8 @@ class CTkTable(ctk.CTkFrame):
             has_remove=self._image_remove_button,
         )
         pad = scale(self, IMAGE_CHECKBOX_HIT_PADDING)
-        for action_name, (bx1, by1, bx2, by2) in action_rects.items():
-            if (bx1 - pad) <= pixel_x <= (bx2 + pad) and (by1 - pad) <= pixel_y <= (by2 + pad):
+        for action_name, rect in action_rects.items():
+            if hit_test_rect(pixel_x, pixel_y, rect, pad):
                 return (action_name, display_row, col)
         return None
 
@@ -1678,11 +1678,12 @@ class CTkTable(ctk.CTkFrame):
         self.on_cell_double_click = callback
 
     def _configure_row_height(self, row_height: int) -> None:
-        """Set the body row height, never below the minimum, and drop cached thumbnails if it changed."""
+        """Set the body row height, never below the minimum, clear cached thumbnails, and keep the view in bounds."""
         new_height = max(MIN_ROW_HEIGHT, int(row_height))
         if new_height != self._row_height:
             self._row_height = new_height
             self._thumbnail_cache.clear()
+            self._scroll_controller.clamp_vertical()
 
     def _configure_header_height(self, header_height: int) -> None:
         """Set the header bar height, never below the minimum."""

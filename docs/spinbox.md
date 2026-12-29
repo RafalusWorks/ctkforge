@@ -1,8 +1,8 @@
-# CTkSpinbox API Reference
+# CustomTkinter Spinbox (CTkSpinbox)
 
 A compact, modern numeric entry widget for CustomTkinter featuring stacked vertical stepper buttons, keyboard navigation, and mouse wheel scrolling.
 
-![CTkSpinbox Preview](assets/spinbox_preview.png)
+<img width="1280" height="620" alt="CustomTkinter spinbox (CTkSpinbox) demo showing vertical stepper buttons, keyboard, and mouse wheel control" src="https://github.com/user-attachments/assets/3f358ec3-5a72-41a4-98e7-3cfad726f96f" />
 
 ---
 

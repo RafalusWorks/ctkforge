@@ -12,6 +12,13 @@ from typing import Any
 
 import customtkinter as ctk
 
+from ctkforge.image_controls import (
+    draw_image_action_icons,
+    draw_image_checkbox,
+    get_image_action_rects,
+    get_image_checkbox_rect,
+    truncate_text,
+)
 from ctkforge.table.constants import (
     FOCUS_RING_DASH,
     HEADER_ARC_EXTENT,
@@ -22,84 +29,14 @@ from ctkforge.table.constants import (
     IMAGE_CHECKBOX_GAP,
     IMAGE_CHECKBOX_SIZE,
     IMAGE_LABEL_GAP,
-    MIN_TEXT_MEASURE_WIDTH,
-    TEXT_ELLIPSIS,
 )
 from ctkforge.table.data_model import TableDataModel
 from ctkforge.table.selection_manager import SelectionManager
-from ctkforge.table.thumbnail_cache import ThumbnailCache, parse_image_cell, resolve_image_label
+from ctkforge.thumbnail_cache import ThumbnailCache, parse_image_cell, resolve_image_label
 
 
 class TableRenderer:
     """Handles double-canvas rasterization for pinned headers, body viewport, and scrollbars."""
-
-    @staticmethod
-    def get_image_checkbox_rect(
-        x_left: float,
-        y_top: float,
-        scaled_h_padding: int,
-        scaled_v_padding: int,
-        scaled_checkbox_size: int,
-    ) -> tuple[float, float, float, float]:
-        """Return the (x1, y1, x2, y2) bounds for the upper-left checkbox inside an image cell."""
-        box_x1 = x_left + scaled_h_padding
-        box_y1 = y_top + scaled_v_padding
-        return (box_x1, box_y1, box_x1 + scaled_checkbox_size, box_y1 + scaled_checkbox_size)
-
-    @staticmethod
-    def get_image_action_rects(
-        x_right: float,
-        y_top: float,
-        scaled_h_padding: int,
-        scaled_v_padding: int,
-        scaled_icon_size: int,
-        scaled_icon_gap: int,
-        *,
-        has_expand: bool,
-        has_remove: bool,
-    ) -> dict[str, tuple[float, float, float, float]]:
-        """Return right-aligned (x1, y1, x2, y2) bounds for active image cell action icons."""
-        rects: dict[str, tuple[float, float, float, float]] = {}
-        cursor_right = x_right - scaled_h_padding
-        box_y1 = y_top + scaled_v_padding
-        box_y2 = box_y1 + scaled_icon_size
-
-        if has_remove:
-            rem_x1 = cursor_right - scaled_icon_size
-            rects["remove"] = (rem_x1, box_y1, cursor_right, box_y2)
-            cursor_right = rem_x1 - scaled_icon_gap
-
-        if has_expand:
-            exp_x1 = cursor_right - scaled_icon_size
-            rects["expand"] = (exp_x1, box_y1, cursor_right, box_y2)
-
-        return rects
-
-    @staticmethod
-    def truncate_text(text: str, max_width: int, measure_font: tkfont.Font) -> str:
-        """Clip and truncate text with an ellipsis if it exceeds the column width."""
-        if max_width <= MIN_TEXT_MEASURE_WIDTH or not text:
-            return ""
-        if measure_font.measure(text) <= max_width:
-            return text
-
-        ellipsis_w = measure_font.measure(TEXT_ELLIPSIS)
-        target_w = max_width - ellipsis_w
-        if target_w <= 0:
-            return TEXT_ELLIPSIS
-
-        low = 0
-        high = len(text)
-        best = 0
-        while low <= high:
-            mid = (low + high) // 2
-            if measure_font.measure(text[:mid]) <= target_w:
-                best = mid
-                low = mid + 1
-            else:
-                high = mid - 1
-
-        return text[:best] + TEXT_ELLIPSIS
 
     def render_header(
         self,
@@ -254,7 +191,7 @@ class TableRenderer:
             else:
                 header_title = base_title
 
-            disp_title = self.truncate_text(header_title, max_w, col_h_font_obj)
+            disp_title = truncate_text(header_title, max_w, col_h_font_obj)
 
             # Determine text placement and anchor based on header alignment
             h_align = header_alignments.get(c, "left") if header_alignments else "left"
@@ -422,7 +359,7 @@ class TableRenderer:
                     continue
 
                 display_str = format_cell(c, raw_val) if format_cell is not None else str(raw_val)
-                display_val = self.truncate_text(display_str, max_text_w, cell_font_obj)
+                display_val = truncate_text(display_str, max_text_w, cell_font_obj)
 
                 # Position text according to column alignment
                 align = column_alignments.get(c, "left") if column_alignments else "left"
@@ -501,47 +438,27 @@ class TableRenderer:
         thumb_top = y_top + scaled_image_v_padding
 
         if show_checkbox:
-            box_x1, box_y1, box_x2, box_y2 = self.get_image_checkbox_rect(
+            checkbox_rect = get_image_checkbox_rect(
                 x_left,
                 y_top,
                 scaled_padding,
                 scaled_image_v_padding,
                 scaled_checkbox_size,
             )
-            if is_selected:
-                box_fill = selected_bg_hex
-                box_outline = selected_text_hex
-            else:
-                box_fill = selected_bg_hex if is_checked else cell_bg_hex
-                box_outline = selected_bg_hex if is_checked else divider_color_hex
-
-            canvas.create_rectangle(
-                box_x1,
-                box_y1,
-                box_x2,
-                box_y2,
-                fill=box_fill,
-                outline=box_outline,
-                width=1,
-                tags=("image_checkbox",),
+            draw_image_checkbox(
+                canvas,
+                checkbox_rect,
+                is_checked=is_checked,
+                is_selected=is_selected,
+                cell_bg_hex=cell_bg_hex,
+                selected_bg_hex=selected_bg_hex,
+                selected_text_hex=selected_text_hex,
+                divider_color_hex=divider_color_hex,
+                checkbox_size=scaled_checkbox_size,
             )
-            if is_checked:
-                canvas.create_line(
-                    box_x1 + scaled_checkbox_size * 0.22,
-                    box_y1 + scaled_checkbox_size * 0.52,
-                    box_x1 + scaled_checkbox_size * 0.44,
-                    box_y1 + scaled_checkbox_size * 0.74,
-                    box_x1 + scaled_checkbox_size * 0.80,
-                    box_y1 + scaled_checkbox_size * 0.28,
-                    fill=selected_text_hex,
-                    width=max(2, scaled_checkbox_size // 6),
-                    capstyle="round",
-                    joinstyle="round",
-                    tags=("image_checkbox_mark",),
-                )
 
         if show_expand or show_remove:
-            action_rects = self.get_image_action_rects(
+            action_rects = get_image_action_rects(
                 x_right,
                 y_top,
                 scaled_padding,
@@ -552,75 +469,12 @@ class TableRenderer:
                 has_remove=show_remove,
             )
             stroke_color = selected_text_hex if is_selected else icon_color_hex
-            stroke_w = max(1, scaled_checkbox_size // 14) + 1
-            inset = scaled_checkbox_size * 0.16
-
-            expand_rect = action_rects.get("expand")
-            if expand_rect is not None:
-                ex1, ey1, ex2, ey2 = expand_rect
-                left, top, right, bottom = ex1 + inset, ey1 + inset, ex2 - inset, ey2 - inset
-                head = max(2.0, (right - left) * 0.38)
-                canvas.create_line(
-                    left,
-                    bottom,
-                    right,
-                    top,
-                    fill=stroke_color,
-                    width=stroke_w,
-                    capstyle="round",
-                    tags=("image_action_expand",),
-                )
-                canvas.create_line(
-                    right - head,
-                    top,
-                    right,
-                    top,
-                    right,
-                    top + head,
-                    fill=stroke_color,
-                    width=stroke_w,
-                    capstyle="round",
-                    joinstyle="round",
-                    tags=("image_action_expand",),
-                )
-                canvas.create_line(
-                    left,
-                    bottom - head,
-                    left,
-                    bottom,
-                    left + head,
-                    bottom,
-                    fill=stroke_color,
-                    width=stroke_w,
-                    capstyle="round",
-                    joinstyle="round",
-                    tags=("image_action_expand",),
-                )
-
-            remove_rect = action_rects.get("remove")
-            if remove_rect is not None:
-                rx1, ry1, rx2, ry2 = remove_rect
-                left, top, right, bottom = rx1 + inset, ry1 + inset, rx2 - inset, ry2 - inset
-                canvas.create_line(
-                    left,
-                    top,
-                    right,
-                    bottom,
-                    fill=stroke_color,
-                    width=stroke_w,
-                    capstyle="round",
-                    tags=("image_action_remove",),
-                )
-                canvas.create_line(
-                    right,
-                    top,
-                    left,
-                    bottom,
-                    fill=stroke_color,
-                    width=stroke_w,
-                    capstyle="round",
-                    tags=("image_action_remove",),
-                )
+            draw_image_action_icons(
+                canvas,
+                action_rects,
+                stroke_color=stroke_color,
+                icon_size=scaled_checkbox_size,
+            )
 
         if show_checkbox or show_expand or show_remove:
             thumb_top = y_top + scaled_image_v_padding + scaled_checkbox_size + scaled_checkbox_gap
@@ -643,7 +497,7 @@ class TableRenderer:
         if not display_str:
             return
 
-        display_val = self.truncate_text(display_str, max_text_w, cell_font_obj)
+        display_val = truncate_text(display_str, max_text_w, cell_font_obj)
         align = column_alignments.get(col_index, "center") if column_alignments else "center"
         if align == "center":
             anchor = "center"

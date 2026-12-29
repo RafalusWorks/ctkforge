@@ -7,7 +7,7 @@ order, allowing fast sorting without rearranging or mutating the original data l
 from collections.abc import Callable
 from typing import Any, Literal
 
-from ctkforge.table.thumbnail_cache import extract_image_sort_key
+from ctkforge.thumbnail_cache import extract_image_sort_key
 
 SortKey = Literal["str", "int", "float", "date"] | Callable[[Any], Any]
 

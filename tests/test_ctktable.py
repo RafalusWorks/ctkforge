@@ -10,9 +10,10 @@ import pytest
 from PIL import Image
 
 from ctkforge.geometry import scale
+from ctkforge.image_controls import get_image_action_rects
 from ctkforge.table import CTkTable
 from ctkforge.table.constants import DEFAULT_IMAGE_COLUMN_WIDTH, MIN_COLUMN_WIDTH
-from ctkforge.table.thumbnail_cache import (
+from ctkforge.thumbnail_cache import (
     extract_image_sort_key,
     parse_image_cell,
     resolve_image_label,
@@ -1080,6 +1081,19 @@ def test_scroll_wheel_scrollbars_and_clamping() -> None:
     root.update()
     assert scroller.scroll_y == scroller._get_max_scroll_y()
 
+    # Shrinking row_height while scrolled to the bottom clamps scroll_y and keeps the last row visible
+    table.configure(row_height=130)
+    root.update()
+    scroller.on_v_scrollbar_command("moveto", "1.0")
+    tall_scroll_y = scroller.scroll_y
+    assert tall_scroll_y == scroller._get_max_scroll_y() > 0.0
+    table.configure(row_height=28)
+    root.update()
+    assert scroller.scroll_y == scroller._get_max_scroll_y() < tall_scroll_y
+    canvas = table._table_canvas
+    visible_texts = {canvas.itemcget(item, "text") for item in canvas.find_all() if canvas.type(item) == "text"}
+    assert any(text.startswith("99-") for text in visible_texts)
+
     # scroll_to brings a far-away row into view, and replacing the data returns to the top
     table.scroll_to(row=0)
     assert scroller.scroll_y == 0.0
@@ -1926,7 +1940,7 @@ def test_image_action_icons_hit_testing_and_callbacks(tmp_path: Path) -> None:
         scaled_row = table._get_scaled_row_height()
 
         # Verify expand sits at the far-right edge when remove is off
-        only_expand_rects = table._renderer.get_image_action_rects(
+        only_expand_rects = get_image_action_rects(
             col_offsets[1], 0, scaled_pad, scaled_v_pad, scaled_size, scaled_gap, has_expand=True, has_remove=False
         )
         assert abs(only_expand_rects["expand"][2] - (col_offsets[1] - scaled_pad)) <= 0.1
@@ -1937,7 +1951,7 @@ def test_image_action_icons_hit_testing_and_callbacks(tmp_path: Path) -> None:
         root.update()
         assert table._thumbnail_cache._load_count == loads_with_expand  # strip was already reserved
 
-        both_rects = table._renderer.get_image_action_rects(
+        both_rects = get_image_action_rects(
             col_offsets[1], 0, scaled_pad, scaled_v_pad, scaled_size, scaled_gap, has_expand=True, has_remove=True
         )
         assert both_rects["expand"][2] < both_rects["remove"][0]
