@@ -17,7 +17,7 @@ from ctkforge.resources import resource_path
 from ctkforge.spinbox import CTkSpinbox
 from ctkforge.table import CTkTable
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 __all__ = [
     "DEBUG_BANNER",
