@@ -419,7 +419,7 @@ class TableDemoApp(ctk.CTk):
             row_height=28,
             header_height=32,
             selection_target="row",
-            selection_mode="extended",
+            selection_mode="multiple",
             copyable=True,
             alternate_row_color=("gray92", "gray14"),
             corner_radius=5,

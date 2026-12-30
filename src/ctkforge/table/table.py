@@ -122,7 +122,7 @@ class CTkTable(ctk.CTkFrame):
         alternate_row_color: str | tuple[str, str] | None = None,
         # Selection & Interaction
         selection_target: Literal["row", "cell"] = "row",
-        selection_mode: Literal["single", "extended", "none"] = "single",
+        selection_mode: Literal["single", "multiple", "none"] = "single",
         selected_color: str | tuple[str, str] | None = None,
         selected_text_color: str | tuple[str, str] | None = None,
         command: Callable[[Any], None] | None = None,
@@ -1080,7 +1080,7 @@ class CTkTable(ctk.CTkFrame):
         self._redraw()
 
     def select_all(self, notify: bool = True) -> None:
-        """Select all visible rows or cells if extended mode is active."""
+        """Select all visible rows or cells if multiple mode is active."""
         total_cols = self._get_total_cols()
         self._selection_manager.select_all(self._data_model.row_count, total_cols)
         if notify:

@@ -230,7 +230,7 @@ def main() -> None:
     gallery = CTkGallery(
         content,
         items=original_items,
-        selection_mode="extended",
+        selection_mode="multiple",
         checkboxes=True,
         expand_button=True,
         remove_button=True,

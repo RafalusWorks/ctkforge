@@ -2,6 +2,11 @@
 
 All notable changes to `ctkforge` are documented here.
 
+## [Unreleased]
+
+### Changed
+- **Breaking:** Renamed `selection_mode="extended"` to `selection_mode="multiple"` in both `CTkTable` and `CTkGallery` (no legacy alias; passing `"extended"` raises `ValueError`). Updated all source code, tests, demos, examples, and documentation accordingly.
+
 ## [0.5.0] - 2026-12-29
 
 ### Added

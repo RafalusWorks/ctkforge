@@ -91,7 +91,7 @@ class CTkGallery(ctk.CTkFrame):
         font: tuple[str, int] | ctk.CTkFont | str | None = None,
         justify: Literal["left", "center", "right"] = "center",
         # Selection & Interaction
-        selection_mode: Literal["single", "extended", "none"] = "single",
+        selection_mode: Literal["single", "multiple", "none"] = "single",
         selected_color: str | tuple[str, str] | None = None,
         selected_text_color: str | tuple[str, str] | None = None,
         command: Callable[[list[int]], None] | None = None,
@@ -492,7 +492,7 @@ class CTkGallery(ctk.CTkFrame):
         self._redraw()
 
     def select_all(self, notify: bool = True) -> None:
-        """Select every card when extended selection mode is active."""
+        """Select every card when multiple selection mode is active."""
         self._selection_manager.select_all(self._data_model.item_count)
         if notify:
             self._notify_command()

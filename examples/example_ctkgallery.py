@@ -22,7 +22,7 @@ photos = sorted((Path(__file__).resolve().parent / "images").glob("scenery_*.jpg
 gallery = CTkGallery(
     app,
     items=photos,
-    selection_mode="extended",
+    selection_mode="multiple",
     checkboxes=True,
     expand_button=True,
     remove_button=True,

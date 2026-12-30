@@ -361,7 +361,7 @@ def test_formatter_and_thumbnail_cache_behavior(root: ctk.CTk, tmp_path: Path) -
 
 
 def test_selection_and_keyboard_navigation(root: ctk.CTk, tmp_path: Path) -> None:
-    """Extended selection, Shift+Arrows, Home/End, PageUp/PageDown, Ctrl+A, Escape work; Space/Enter do nothing."""
+    """Multiple selection, Shift+Arrows, Home/End, PageUp/PageDown, Ctrl+A, Escape work; Space/Enter do nothing."""
     photos = _make_sample_images(tmp_path, count=2)
     items = [photos[i % 2] for i in range(9)]
     gallery = CTkGallery(
@@ -369,7 +369,7 @@ def test_selection_and_keyboard_navigation(root: ctk.CTk, tmp_path: Path) -> Non
         width=640,
         height=400,
         items=items,
-        selection_mode="extended",
+        selection_mode="multiple",
         on_double_click=lambda _id: pytest.fail("Enter must not fire on_double_click"),
     )
     try:

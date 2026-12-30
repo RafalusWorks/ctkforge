@@ -104,7 +104,7 @@ class KeyboardRouter:
         new_v = max(0, min(len(visible_cols) - 1, cur_v + delta_col))
         new_c = visible_cols[new_v]
 
-        use_shift = is_shift and self._selection_manager.mode == "extended"
+        use_shift = is_shift and self._selection_manager.mode == "multiple"
         self._selection_manager.apply_click(new_r, new_c, is_ctrl=False, is_shift=use_shift)
 
         scroll_c = new_c if self._selection_manager.target == "cell" else None
@@ -152,7 +152,7 @@ class KeyboardRouter:
     def _on_space(self, _event: Any) -> str:
         """Toggle selection on the focused item when the Space bar is pressed."""
         focused_r = self._selection_manager.focused_row
-        if focused_r is not None and self._selection_manager.mode in ("single", "extended"):
+        if focused_r is not None and self._selection_manager.mode in ("single", "multiple"):
             focused_c = self._selection_manager.focused_col or 0
             self._selection_manager.apply_click(focused_r, focused_c, is_ctrl=True, is_shift=False)
             self._notify_selection_changed()

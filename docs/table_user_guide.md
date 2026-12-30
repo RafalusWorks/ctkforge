@@ -213,7 +213,7 @@ Selection behavior is controlled by two parameters:
 table = CTkTable(
     app,
     selection_target="row",  # "row" (entire line) or "cell" (individual box)
-    selection_mode="extended",  # "extended", "single", or "none"
+    selection_mode="multiple",  # "multiple", "single", or "none"
 )
 ```
 
@@ -223,7 +223,7 @@ table = CTkTable(
 
 * **`selection_mode`**:
   * `"single"` *(default)*: Restricts selection to exactly one item at any time.
-  * `"extended"`: Full multi-selection support with `Ctrl+Click` (cherry-pick), `Shift+Click` (continuous range), `Ctrl+A` (select all), and `Shift+Up/Down` (extend selection).
+  * `"multiple"`: Full multi-selection support with `Ctrl+Click` (cherry-pick), `Shift+Click` (continuous range), `Ctrl+A` (select all), and `Shift+Up/Down` (extend selection).
   * `"none"`: Disables interactive and visual selection completely (suitable for read-only status monitors and logs).
 
 ### Reading & Modifying Selection State
@@ -657,7 +657,7 @@ table = CTkTable(
     alternate_row_color=("gray92", "gray14"),
     # Selection & Interaction:
     selection_target="row",
-    selection_mode="extended",
+    selection_mode="multiple",
     copyable=True,
     command=on_selection,
     # Editing:

@@ -43,7 +43,7 @@ photos = sorted(Path("examples/images").glob("scenery_*.jpg"))
 gallery = CTkGallery(
     app,
     items=photos,
-    selection_mode="extended",
+    selection_mode="multiple",
     checkboxes=True,
     expand_button=True,
     remove_button=True,
@@ -86,7 +86,7 @@ CTkGallery(
     font: tuple[str, int] | ctk.CTkFont | str | None = None,
     justify: Literal["left", "center", "right"] = "center",
     # Selection & Interaction
-    selection_mode: Literal["single", "extended", "none"] = "single",
+    selection_mode: Literal["single", "multiple", "none"] = "single",
     selected_color: str | tuple[str, str] | None = None,
     selected_text_color: str | tuple[str, str] | None = None,
     command: Callable[[list[int]], None] | None = None,
@@ -136,7 +136,7 @@ CTkGallery(
 
 | Argument | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `selection_mode` | `"single" \| "extended" \| "none"` | `"single"` | `"single"` allows one selected card; `"extended"` adds `Ctrl+Click`, `Shift+Click`, `Shift+Arrows`, and `Ctrl+A`; `"none"` disables selection (corner controls remain active). Raises `ValueError` for other strings. |
+| `selection_mode` | `"single" \| "multiple" \| "none"` | `"single"` | `"single"` allows one selected card; `"multiple"` adds `Ctrl+Click`, `Shift+Click`, `Shift+Arrows`, and `Ctrl+A`; `"none"` disables selection (corner controls remain active). Raises `ValueError` for other strings. |
 | `selected_color` | `str \| tuple[str, str] \| None` | Theme `CTkButton.fg_color` | Fill and border color applied to selected cards and checked boxes. |
 | `selected_text_color` | `str \| tuple[str, str] \| None` | Theme `CTkButton.text_color` | Label text, focus ring, checkmark, and action icon color on selected cards. |
 | `command` | `Callable[[list[int]], None] \| None` | `None` | Fired when selection changes. Receives a sorted list of currently selected display positions. |
@@ -198,7 +198,7 @@ CTkGallery(
 - **`deselect_item(index: int, notify: bool = True) -> None`**  
   Removes `index` from the active selection.
 - **`select_all(notify: bool = True) -> None`**  
-  Selects all cards when `selection_mode="extended"`. No-op in other modes.
+  Selects all cards when `selection_mode="multiple"`. No-op in other modes.
 - **`clear_selection(notify: bool = True) -> None`**  
   Clears all selected cards and the keyboard focus ring.
 - **`scroll_to(index: int) -> None`**  
@@ -235,15 +235,15 @@ CTkGallery(
 
 | Input | Action |
 | :--- | :--- |
-| Left click (card body) | Selects the card (`Ctrl+Click` toggles and `Shift+Click` selects a linear range in `extended` mode). |
+| Left click (card body) | Selects the card (`Ctrl+Click` toggles and `Shift+Click` selects a linear range in `multiple` mode). |
 | Left click (checkbox / `⤢` / `×`) | Fires `on_check`, `on_expand`, or `on_remove` with permanent `item_id` without changing selection. Active even when `selection_mode="none"`. |
 | Double-click (card body) | Fires `on_double_click(item_id)`. Ignored on top-strip controls. |
 | Mouse wheel | Scrolls vertically through card rows. |
-| `Left` / `Right` | Moves focus by 1 card (`Shift` extends selection linearly in `extended` mode). |
-| `Up` / `Down` | Moves focus by 1 row (`cols` cards) (`Shift` extends selection linearly in `extended` mode). |
+| `Left` / `Right` | Moves focus by 1 card (`Shift` extends selection linearly in `multiple` mode). |
+| `Up` / `Down` | Moves focus by 1 row (`cols` cards) (`Shift` extends selection linearly in `multiple` mode). |
 | `PageUp` / `PageDown` | Moves focus by one viewport page of rows. |
 | `Home` / `End` | Jumps focus to the first or last card. |
-| `Ctrl+A` | Selects all cards when `selection_mode="extended"`. |
+| `Ctrl+A` | Selects all cards when `selection_mode="multiple"`. |
 | `Escape` | Clears selection and focus ring. |
 
 > `Space` and `Enter` are intentionally unbound in `CTkGallery`.

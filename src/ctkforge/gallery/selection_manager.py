@@ -8,23 +8,23 @@ __all__ = ["GallerySelectionManager"]
 class GallerySelectionManager:
     """Manages active gallery card selection and keyboard focus state."""
 
-    def __init__(self, mode: Literal["single", "extended", "none"] = "single") -> None:
+    def __init__(self, mode: Literal["single", "multiple", "none"] = "single") -> None:
         """Initialize empty selection state with the given selection mode."""
         self._selected_items: set[int] = set()
         self._focused_item: int | None = None
         self._anchor_item: int | None = None
-        self._mode: Literal["single", "extended", "none"] = "single"
+        self._mode: Literal["single", "multiple", "none"] = "single"
         self.set_mode(mode)
 
     @property
-    def mode(self) -> Literal["single", "extended", "none"]:
-        """Return active selection mode ('single', 'extended', or 'none')."""
+    def mode(self) -> Literal["single", "multiple", "none"]:
+        """Return active selection mode ('single', 'multiple', or 'none')."""
         return self._mode
 
-    def set_mode(self, mode: Literal["single", "extended", "none"]) -> None:
+    def set_mode(self, mode: Literal["single", "multiple", "none"]) -> None:
         """Change selection mode and trim or clear existing selections if needed."""
-        if mode not in ("single", "extended", "none"):
-            raise ValueError(f"Invalid selection_mode '{mode}'; expected 'single', 'extended', or 'none'")
+        if mode not in ("single", "multiple", "none"):
+            raise ValueError(f"Invalid selection_mode '{mode}'; expected 'single', 'multiple', or 'none'")
         self._mode = mode
         if mode == "none":
             self.clear()
@@ -106,8 +106,8 @@ class GallerySelectionManager:
         self._selected_items.discard(index)
 
     def select_all(self, total_items: int) -> None:
-        """Select every item when extended selection mode is active."""
-        if self._mode != "extended":
+        """Select every item when multiple selection mode is active."""
+        if self._mode != "multiple":
             return
         self._selected_items = set(range(total_items))
 

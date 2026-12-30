@@ -79,14 +79,14 @@ class GalleryKeyboardRouter:
 
     def _apply_navigation(self, target_index: int, event: Any) -> None:
         """Update selection, scroll target card into view, notify callback, and redraw."""
-        is_shift = bool(event.state & TK_SHIFT_MASK) and self._selection_manager.mode == "extended"
+        is_shift = bool(event.state & TK_SHIFT_MASK) and self._selection_manager.mode == "multiple"
         self._selection_manager.apply_click(target_index, is_ctrl=False, is_shift=is_shift)
         self._scroll_to(target_index)
         self._notify_selection_changed()
         self._redraw()
 
     def _on_select_all(self, _event: Any) -> str:
-        """Select every card when extended selection mode is active."""
+        """Select every card when multiple selection mode is active."""
         self._select_all()
         return "break"
 

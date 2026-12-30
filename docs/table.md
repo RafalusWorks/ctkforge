@@ -49,7 +49,7 @@ table = CTkTable(
         [2, "Alan Turing", "Cryptanalyst", "£135,000"],
         [3, "Grace Hopper", "Computer Scientist", "£130,000"],
     ],
-    selection_mode="extended",
+    selection_mode="multiple",
     editable=True,
     justify={"default": "left", 0: "center", 3: "right"},
     font={1: "bold"},
@@ -106,7 +106,7 @@ CTkTable(
     alternate_row_color: str | tuple[str, str] | None = None,
     # Selection & Interaction
     selection_target: Literal["row", "cell"] = "row",
-    selection_mode: Literal["single", "extended", "none"] = "single",
+    selection_mode: Literal["single", "multiple", "none"] = "single",
     selected_color: str | tuple[str, str] | None = None,
     selected_text_color: str | tuple[str, str] | None = None,
     command: Callable[[Any], None] | None = None,
@@ -187,7 +187,7 @@ Additional `**kwargs` are forwarded to `ctk.CTkFrame`.
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `selection_target` | `str` | `"row"` | What gets highlighted on click: `"row"` (entire line) or `"cell"` (individual box). |
-| `selection_mode` | `str` | `"single"` | Selection behavior: `"single"` (one item), `"extended"` (Shift/Ctrl range & multi-select), or `"none"` (disabled). |
+| `selection_mode` | `str` | `"single"` | Selection behavior: `"single"` (one item), `"multiple"` (Shift/Ctrl range & multi-select), or `"none"` (disabled). |
 | `selected_color` | `str \| tuple[str, str] \| None` | `None` | Highlight fill color for selected items (single color or `(light, dark)` tuple). Defaults to active theme button color. |
 | `selected_text_color` | `str \| tuple[str, str] \| None` | `None` | Text color for selected items (single color or `(light, dark)` tuple). Defaults to active theme button text color. |
 | `command` | `Callable \| None` | `None` | Callback fired whenever selection changes: `def on_select(items): ...`. Passes `list[int]` of `display_row` indexes when `selection_target="row"`, or `list[tuple[int, int]]` of `(display_row, col)` coordinates when `selection_target="cell"`. |

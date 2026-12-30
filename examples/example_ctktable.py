@@ -23,7 +23,7 @@ table = CTkTable(
     ],
     width=550,
     height=200,
-    selection_mode="extended",
+    selection_mode="multiple",
     editable=True,
     justify={"default": "left", 0: "center", 3: "right"},
     font={1: "bold"},

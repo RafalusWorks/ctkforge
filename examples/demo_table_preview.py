@@ -11,7 +11,7 @@ Demonstrates:
   - Individual cell text color overrides and dynamic toggle (Status highlights: Inactive/Probation in red, On Leave in orange).
   - Header hover highlights on sortable columns.
   - Dynamic switching between row and cell selection targets.
-  - Dynamic switching between single and extended selection modes.
+  - Dynamic switching between single and multiple selection modes.
 
 Author: Rafalus
 Repository: https://github.com/RafalusWorks/ctkforge
@@ -124,8 +124,8 @@ def main() -> None:
         table.configure(selection_target=target)
 
     def toggle_selection_mode() -> None:
-        """Toggle selection mode between single and extended."""
-        mode = "extended" if selection_mode_switch.get() == 1 else "single"
+        """Toggle selection mode between single and multiple."""
+        mode = "multiple" if selection_mode_switch.get() == 1 else "single"
         selection_mode_switch.configure(text=f"Mode: {mode.capitalize()}")
         table.configure(selection_mode=mode)
 

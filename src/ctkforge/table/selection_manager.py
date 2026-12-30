@@ -16,7 +16,7 @@ class SelectionManager:
     def __init__(
         self,
         target: Literal["row", "cell"] = "row",
-        mode: Literal["single", "extended", "none"] = "single",
+        mode: Literal["single", "multiple", "none"] = "single",
     ) -> None:
         """Initialize selection state, target mode, and focus tracking."""
         self._selected_rows: set[int] = set()
@@ -43,15 +43,15 @@ class SelectionManager:
         self.clear()
 
     @property
-    def mode(self) -> Literal["single", "extended", "none"]:
-        """Return active selection mode ('single', 'extended', 'none')."""
+    def mode(self) -> Literal["single", "multiple", "none"]:
+        """Return active selection mode ('single', 'multiple', 'none')."""
         return self._mode
 
-    def set_mode(self, mode: Literal["single", "extended", "none"]) -> None:
-        """Set selection behavior mode ('single', 'extended', or 'none')."""
-        if mode not in ("single", "extended", "none"):
-            raise ValueError(f"Invalid selection_mode '{mode}'; expected 'single', 'extended', or 'none'")
-        self._mode: Literal["single", "extended", "none"] = mode
+    def set_mode(self, mode: Literal["single", "multiple", "none"]) -> None:
+        """Set selection behavior mode ('single', 'multiple', or 'none')."""
+        if mode not in ("single", "multiple", "none"):
+            raise ValueError(f"Invalid selection_mode '{mode}'; expected 'single', 'multiple', or 'none'")
+        self._mode: Literal["single", "multiple", "none"] = mode
         if mode == "none":
             self.clear()
         elif mode == "single" and len(self._selected_rows) > 1:
@@ -123,7 +123,7 @@ class SelectionManager:
             self._anchor_row = row
             return
 
-        if self._mode == "extended":
+        if self._mode == "multiple":
             if is_ctrl:
                 if row in self._selected_rows:
                     self._selected_rows.remove(row)
@@ -144,7 +144,7 @@ class SelectionManager:
             self._anchor_col = col
             return
 
-        if self._mode == "extended":
+        if self._mode == "multiple":
             if is_ctrl:
                 if cell in self._selected_cells:
                     self._selected_cells.remove(cell)
@@ -184,13 +184,13 @@ class SelectionManager:
             cur_c = self._focused_col if self._focused_col is not None else 0
             new_c = max(0, min(total_cols - 1, cur_c + delta_col))
 
-        use_shift = is_shift and self._mode == "extended"
+        use_shift = is_shift and self._mode == "multiple"
         self.apply_click(new_r, new_c, is_ctrl=False, is_shift=use_shift)
         return new_r, new_c
 
     def select_all(self, total_rows: int, total_cols: int) -> None:
-        """Select all visible rows or cells if extended selection is permitted."""
-        if self._mode != "extended":
+        """Select all visible rows or cells if multiple selection is permitted."""
+        if self._mode != "multiple":
             return
 
         if self._target == "row":

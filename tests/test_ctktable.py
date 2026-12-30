@@ -47,7 +47,7 @@ def run_table_test_suite(table: CTkTable, root: ctk.CTk) -> None:
         table.configure(
             values=[list(r) for r in DEMO_DATA],
             selection_target="row",
-            selection_mode="extended",
+            selection_mode="multiple",
             row_height=28,
             column_widths=None,
         )
@@ -453,7 +453,7 @@ def run_headless_tests() -> None:
         values=[list(r) for r in DEMO_DATA],
         editable=True,
         sort_key=DEMO_SORT_KEY,
-        selection_mode="extended",
+        selection_mode="multiple",
         selection_target="row",
     )
     table.pack(fill="both", expand=True)
@@ -757,7 +757,7 @@ def test_copy_selection_asymmetric_column_and_row_lengths() -> None:
             [102, "Bob"],
         ],
         copyable=True,
-        selection_mode="extended",
+        selection_mode="multiple",
     )
     table.pack()
     root.update()
@@ -925,7 +925,7 @@ def test_keyboard_navigation_and_shortcuts() -> None:
         root,
         headers=["ID", "Name", "Department", "Salary"],
         values=[[i, f"Name {i}", "Dept", i * 1000] for i in range(100)],
-        selection_mode="extended",
+        selection_mode="multiple",
         show_columns={"Department": False},
         selection_target="cell",
     )

@@ -167,12 +167,12 @@ def sort_gallery_by_name(reverse: bool = False) -> None:
 
 ## 8. Selection & Keyboard Navigation
 
-Set `selection_mode="extended"` to allow multi-select with `Ctrl+Click`, `Shift+Click`, `Shift+Arrows`, and `Ctrl+A`. Supported navigation keys are:
+Set `selection_mode="multiple"` to allow multi-select with `Ctrl+Click`, `Shift+Click`, `Shift+Arrows`, and `Ctrl+A`. Supported navigation keys are:
 
 - `Left`, `Right`, `Up`, `Down`
 - `PageUp`, `PageDown`
 - `Home`, `End`
-- `Ctrl+A` (select all in `extended` mode)
+- `Ctrl+A` (select all in `multiple` mode)
 - `Escape` (clear selection)
 
 `Space` and `Enter` are intentionally left unbound.
