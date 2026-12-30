@@ -118,8 +118,10 @@ class HeaderController:
         return result
 
     def set_sortable_rules(self, header_sortable: bool | dict[int | str, bool]) -> None:
-        """Apply new sortable rules, keeping the current baseline when a dict omits 'default'."""
+        """Replace sortable rules with a single bool or a per-column dict (defaulting to True)."""
         self._raw_sortable = header_sortable
+        self._sortable_default = True
+        self._sortable_cols.clear()
         if isinstance(header_sortable, dict):
             default_val, resolved = self._normalize_scoped_dict(header_sortable)
             if default_val is not None:
@@ -128,7 +130,6 @@ class HeaderController:
                 self._sortable_cols[col] = bool(is_sortable)
         else:
             self._sortable_default = bool(header_sortable)
-            self._sortable_cols.clear()
 
     def reapply_sortable_rules(self) -> None:
         """Resolve the stored sortable rules again, so header title keys follow renamed headers."""

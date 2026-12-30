@@ -34,8 +34,8 @@ def show_confirm_dialog() -> None:
         preset="question",
     )
 
-    # .get() synchronously blocks until user chooses an action or dismisses dialog
-    choice = popup.get()
+    # .wait() synchronously blocks until user chooses an action or dismisses dialog
+    choice = popup.wait()
 
     if choice == "yes":
         status_label.configure(text="Result: User clicked Yes", text_color="#10B981")

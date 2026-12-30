@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import tkinter as tk
 from typing import Any
 
 import customtkinter as ctk
+import pytest
 
 from ctkforge import CTkPopup
 
@@ -25,7 +27,8 @@ def run_popup_test_suite(root: ctk.CTk) -> None:
     )
     root.update()
     assert popup.cget("text") == "Initial text prompt", f"[1/10 Failed] text is {popup.cget('text')}"
-    assert popup.cget("message") == "Initial text prompt", f"[1/10 Failed] message alias is {popup.cget('message')}"
+    with pytest.raises(tk.TclError):
+        popup.cget("message")
     assert popup.cget("title") == "Verification Dialog", f"[1/10 Failed] title is {popup.cget('title')}"
     assert popup.cget("preset") == "info", f"[1/10 Failed] preset is {popup.cget('preset')}"
     print("[1/10] CTk Standard 'text' parameter and .cget() inspection: PASSED")
@@ -98,10 +101,10 @@ def run_popup_test_suite(root: ctk.CTk) -> None:
     step()
     popup._on_button_click("confirmed")
     root.update()
-    assert popup.get() == "confirmed", f"[9/10 Failed] Expected 'confirmed', got {popup.get()}"
-    print("[9/10] Button execution and .get() result retrieval: PASSED")
+    assert popup.wait() == "confirmed", f"[9/10 Failed] Expected 'confirmed', got {popup.wait()}"
+    print("[9/10] Button execution and .wait() result retrieval: PASSED")
 
-    # 10. Non-blocking callback lifecycle and keyboard escape
+    # 10. on_close callback lifecycle and keyboard escape
     step()
     callback_result: list[Any] = []
     cb_popup = CTkPopup(
@@ -109,13 +112,13 @@ def run_popup_test_suite(root: ctk.CTk) -> None:
         title="Callback Test",
         text="Pressing escape should trigger cancel",
         buttons=["OK", "Cancel"],
-        callback=lambda res: callback_result.append(res),
+        on_close=lambda res: callback_result.append(res),
     )
     root.update()
     cb_popup._on_cancel()
     root.update()
-    assert callback_result == [cb_popup.cget("cancel_button")], f"[10/11 Failed] Callback received {callback_result}"
-    print("[10/11] Non-blocking callback and cancel protocol: PASSED")
+    assert callback_result == [cb_popup.cget("cancel_value")], f"[10/11 Failed] Callback received {callback_result}"
+    print("[10/11] on_close callback and cancel protocol: PASSED")
 
     # 11. Presets return values use standardized lowercase tokens
     step()
@@ -132,19 +135,19 @@ def run_popup_test_suite(root: ctk.CTk) -> None:
         assert actual_buttons == spec["buttons"], (
             f"[11/11 Failed] {preset_name} buttons expected {spec['buttons']}, got {actual_buttons}"
         )
-        assert preset_cfg["default_button"] == spec["default"], (
-            f"[11/11 Failed] {preset_name} default_button expected {spec['default']}, got {preset_cfg['default_button']}"
+        assert preset_cfg["default_value"] == spec["default"], (
+            f"[11/11 Failed] {preset_name} default_value expected {spec['default']}, got {preset_cfg['default_value']}"
         )
-        assert preset_cfg["cancel_button"] == spec["cancel"], (
-            f"[11/11 Failed] {preset_name} cancel_button expected {spec['cancel']}, got {preset_cfg['cancel_button']}"
+        assert preset_cfg["cancel_value"] == spec["cancel"], (
+            f"[11/11 Failed] {preset_name} cancel_value expected {spec['cancel']}, got {preset_cfg['cancel_value']}"
         )
         # Verify live Escape / window 'X' cancellation behavior
         live_popup = CTkPopup(master=root, text=f"Testing {preset_name}", preset=preset_name)
         root.update()
         live_popup._on_cancel()
         root.update()
-        assert live_popup.get() == spec["cancel"], (
-            f"[11/11 Failed] {preset_name} _on_cancel expected {spec['cancel']}, got {live_popup.get()}"
+        assert live_popup.wait() == spec["cancel"], (
+            f"[11/11 Failed] {preset_name} _on_cancel expected {spec['cancel']}, got {live_popup.wait()}"
         )
     print("[11/11] Standardized lowercase preset return tokens & defaults (including Escape/X dismissal): PASSED")
 
@@ -165,29 +168,56 @@ def run_popup_test_suite(root: ctk.CTk) -> None:
     assert override_popup.cget("buttons") == ["OK"], (
         f"[12/13 Failed] Expected buttons ['OK'], got {override_popup.cget('buttons')}"
     )
-    assert override_popup.cget("default_button") == "OK", (
-        f"[12/13 Failed] Expected default_button 'OK', got {override_popup.cget('default_button')}"
+    assert override_popup.cget("default_value") == "OK", (
+        f"[12/13 Failed] Expected default_value 'OK', got {override_popup.cget('default_value')}"
     )
-    assert override_popup.cget("cancel_button") == "OK", (
-        f"[12/13 Failed] Expected cancel_button 'OK', got {override_popup.cget('cancel_button')}"
+    assert override_popup.cget("cancel_value") == "OK", (
+        f"[12/13 Failed] Expected cancel_value 'OK', got {override_popup.cget('cancel_value')}"
     )
     override_popup._on_cancel()
     print("[12/13] .configure(preset=...) preserves explicit overrides: PASSED")
 
-    # 13. .configure(buttons=...) re-resolves default_button and cancel_button
+    # 13. .configure(buttons=...) re-resolves default_value and cancel_value
     step()
     rebind_popup = CTkPopup(master=root, text="Choose action", preset="info")
     root.update()
     rebind_popup.configure(buttons=["Save", "Discard"])
     root.update()
-    assert rebind_popup.cget("default_button") == "Save", (
-        f"[13/13 Failed] Expected default_button 'Save', got {rebind_popup.cget('default_button')}"
+    assert rebind_popup.cget("default_value") == "Save", (
+        f"[13/13 Failed] Expected default_value 'Save', got {rebind_popup.cget('default_value')}"
     )
-    assert rebind_popup.cget("cancel_button") == "Discard", (
-        f"[13/13 Failed] Expected cancel_button 'Discard', got {rebind_popup.cget('cancel_button')}"
+    assert rebind_popup.cget("cancel_value") == "Discard", (
+        f"[13/13 Failed] Expected cancel_value 'Discard', got {rebind_popup.cget('cancel_value')}"
     )
     rebind_popup._on_cancel()
     print("[13/13] .configure(buttons=...) re-resolves keyboard defaults: PASSED")
+
+    # 14. Explicit preset separation, validation, and 2-tuple role parity
+    icon_only = CTkPopup(master=root, text="Icon only", icon="warning")
+    root.update()
+    assert icon_only.cget("preset") is None
+    assert icon_only.cget("title") == "Alert"
+    assert icon_only.cget("default_value") == "ok"
+    icon_only.configure(icon="error")
+    root.update()
+    assert icon_only.cget("preset") is None
+    assert icon_only.cget("title") == "Alert"
+    assert icon_only.cget("buttons") is None
+    with pytest.raises(ValueError, match="Unknown preset"):
+        icon_only.configure(preset="bogus")
+    icon_only._on_cancel()
+
+    tuple_popup = CTkPopup(master=root, text="Yes or No?", buttons=[("Yes", True), ("No", False)])
+    root.update()
+    assert tuple_popup.cget("default_value") is True
+    assert tuple_popup.cget("cancel_value") is False
+    tuple_popup._on_cancel()
+
+    with pytest.raises(ValueError, match="Unknown preset"):
+        CTkPopup(master=root, text="Bad", preset="bogus")
+
+    with pytest.raises(ValueError, match="Invalid button role"):
+        CTkPopup(master=root, text="Bad", buttons=[{"text": "Go", "value": 1, "role": "danger"}])
 
 
 def run_headless_tests() -> None:

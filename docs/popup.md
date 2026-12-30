@@ -45,9 +45,9 @@ def show_confirm() -> None:
             {"text": "Delete", "value": "delete", "role": "destructive"},
             {"text": "Cancel", "value": "cancel", "role": "cancel"},
         ],
-        default_button="cancel",
+        default_value="cancel",
     )
-    choice = popup.get()
+    choice = popup.wait()
     print(f"User choice: {choice}")
 
 
@@ -71,9 +71,9 @@ CTkPopup(
     icon: Any = None,
     buttons: Any = None,
     preset: str | None = None,
-    default_button: Any = _SENTINEL,
-    cancel_button: Any = _SENTINEL,
-    callback: Callable[[Any], None] | None = None,
+    default_value: Any = _SENTINEL,
+    cancel_value: Any = _SENTINEL,
+    on_close: Callable[[Any], None] | None = None,
     sound: bool = False,
     wraplength: int = 340,
     max_label_height: int = 300,
@@ -89,7 +89,7 @@ CTkPopup(
 )
 ```
 
-Additional `**kwargs` are forwarded to `ctk.CTkToplevel` (or accepted as the `message` alias for `text`).
+Additional `**kwargs` are forwarded to `ctk.CTkToplevel`.
 
 ### Container & Dimensions
 
@@ -99,24 +99,24 @@ Additional `**kwargs` are forwarded to `ctk.CTkToplevel` (or accepted as the `me
 | `width` | `int` | `478` | Minimum width of the popup window in logical pixels. |
 | `height` | `int \| None` | `None` | Optional explicit fixed height in logical pixels. Defaults to natural content height. |
 | `wraplength` | `int` | `340` | Text width in logical pixels before auto-wrapping lines. |
-| `max_label_height` | `int` | `300` | Height threshold in logical pixels. Messages exceeding this switch to a copyable `CTkTextbox`. |
+| `max_label_height` | `int` | `300` | Height threshold in logical pixels. Messages exceeding this switch to a copyable `CTkTextbox` (fixed `220` px height). |
 
 ### Content & Presets
 
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `title` | `str \| None` | `None` | Window title bar text. If omitted, uses the preset title (e.g. `"Warning"` or `"Confirm"`), or `"Alert"`. |
-| `text` | `str` | `""` | The primary prompt or message to display. Also accepts `message` as an alias. |
-| `icon` | `ctk.CTkImage \| str \| Path \| None` | `None` | Stock icon name (`"info"`, `"warning"`, `"error"`, `"question"`, `"success"`), custom image file path, or pre-configured `ctk.CTkImage`. On initialization only, passing a stock icon keyword while `preset` is `None` also applies that preset's defaults. |
-| `preset` | `str \| None` | `None` | Preset template name (`"info"`, `"warning"`, `"error"`, `"question"`, `"success"`). Preconfigures stock icon, default title, semantic button roles, and Enter/Escape keybindings. |
+| `text` | `str` | `""` | The primary prompt or message to display. |
+| `icon` | `ctk.CTkImage \| str \| Path \| None` | `None` | Stock icon name (`"info"`, `"warning"`, `"error"`, `"question"`, `"success"`), custom image file path, or pre-configured `ctk.CTkImage`. Only sets the icon — pass `preset=...` separately to apply a preset's title, buttons, and keyboard defaults. |
+| `preset` | `str \| None` | `None` | Preset template name (`"info"`, `"warning"`, `"error"`, `"question"`, `"success"`). Preconfigures stock icon, default title, semantic button roles, and Enter/Escape return values. Raises `ValueError` for unknown preset names. |
 
 ### Button Configuration
 
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `buttons` | `list \| None` | `None` | Custom button definitions. Accepts strings (`["OK"]`), tuples (`[("Yes", True, "primary")]`), or dicts (`[{"text": "Proceed", "role": "primary"}]`). If omitted, uses preset buttons, or a single `[ OK ]` button (`value="ok"`, `role="primary"`) when `preset` is also `None`. |
-| `default_button` | `Any` | Auto | Return value triggered by `<Return>` (Enter). Defaults to the preset's `default_button`, the first `primary` button value, or the first button's value if none is `primary`. |
-| `cancel_button` | `Any` | Auto | Return value triggered by `<Escape>` or the window close (`X`) button. Defaults to the preset's `cancel_button`, the first `cancel` role button value, the sole button's value for single-button dialogs, or `None` when 2+ buttons have no `cancel` role. |
+| `buttons` | `list \| None` | `None` | Custom button definitions. Accepts strings (`["OK"]`), tuples (`[("Yes", True)]` or `[("Yes", True, "primary")]`), or dicts (`[{"text": "Proceed", "role": "primary"}]`). For 2-element string or tuple lists, the first button defaults to `"primary"` and the second to `"cancel"`; for 3+, first is `"primary"`, last is `"cancel"`, middle are `"normal"`. Unknown roles raise `ValueError`. If omitted, uses preset buttons, or a single `[ OK ]` button (`value="ok"`, `role="primary"`) when `preset` is also `None`. |
+| `default_value` | `Any` | Auto | **Return value** triggered by `<Return>` (Enter) — must match the button's `"value"`, not its label text. Defaults to the preset's `default_value`, the first `primary` button value, or the first button's value if none is `primary`. |
+| `cancel_value` | `Any` | Auto | **Return value** triggered by `<Escape>` or the window close (`X`) button — must match the button's `"value"`, not its label text. Defaults to the preset's `cancel_value`, the first `cancel` role button value, the sole button's value for single-button dialogs, or `None` when 2+ buttons have no `cancel` role. |
 
 #### Button Dictionary Specification
 
@@ -125,8 +125,8 @@ When configuring buttons via full dictionaries (`buttons=[{...}]`), the followin
 | Key | Type | Default | Description | Sample |
 | :--- | :--- | :--- | :--- | :--- |
 | `text` | `str` | `"OK"` | Label text displayed on the button surface. | `"text": "Proceed"` |
-| `value` | `Any` | Same as `text` | Semantic value returned by `popup.get()` when clicked. | `"value": "proceed"` |
-| `role` | `str` | `"normal"` | Semantic styling role (`"primary"`, `"cancel"`, `"destructive"`, `"normal"`). | `"role": "primary"` |
+| `value` | `Any` | Same as `text` | Semantic value returned by `popup.wait()` when clicked. | `"value": "proceed"` |
+| `role` | `str` | `"normal"` | Semantic styling role (`"primary"`, `"cancel"`, `"destructive"`, `"normal"`). Raises `ValueError` for unknown roles. | `"role": "primary"` |
 | `fg_color` | `str \| tuple` | Role default | Optional custom button surface color (hex string or `(light, dark)` theme tuple). | `"fg_color": "#2FA572"` |
 | `hover_color` | `str \| tuple` | Role default | Optional custom mouse-hover color. | `"hover_color": "#107C41"` |
 | `text_color` | `str \| tuple` | Role default | Optional custom button text color. | `"text_color": "#FFFFFF"` |
@@ -135,10 +135,10 @@ When configuring buttons via full dictionaries (`buttons=[{...}]`), the followin
 
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `corner_radius` | `int` | `12` | Corner roundness of the popup border frame in logical pixels. |
-| `border_width` | `int` | `1` | Outline border thickness of the popup frame in logical pixels. |
-| `border_color` | `str \| tuple[str, str]` | `("gray80", "gray25")` | Outline border color of the popup frame (single hex or `(light, dark)` theme tuple). |
-| `fg_color` | `str \| tuple[str, str] \| None` | `None` | Frame background fill color (hex string or `(light, dark)` theme tuple). |
+| `corner_radius` | `int` | `12` | Corner roundness of the inner popup frame (inside `8` px outer padding) in logical pixels. |
+| `border_width` | `int` | `1` | Outline border thickness of the inner popup frame in logical pixels. |
+| `border_color` | `str \| tuple[str, str]` | `("gray80", "gray25")` | Outline border color of the inner popup frame (single hex or `(light, dark)` theme tuple). |
+| `fg_color` | `str \| tuple[str, str] \| None` | `None` | Inner frame background fill color (hex string or `(light, dark)` theme tuple). |
 | `text_color` | `str \| tuple[str, str] \| None` | `None` | Message text color (hex string or `(light, dark)` theme tuple). |
 | `font` | `tuple[str, int] \| ctk.CTkFont \| None` | `None` | Optional custom font for body text. Defaults to size 13 for labels and `("Segoe UI", 12)` for scrollable textboxes. Messages exceeding `max_label_height` that contain `"Traceback"` use `("Consolas", 12)`, overriding `font`. |
 
@@ -146,8 +146,8 @@ When configuring buttons via full dictionaries (`buttons=[{...}]`), the followin
 
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `callback` | `Callable[[Any], None] \| None` | `None` | Optional callback executed with the user's choice on the main Tk event loop after the dialog closes: `callback(result)`. Skips `wait_window()` so caller code keeps running, while still calling `grab_set()` (modal to the parent window). |
-| `sound` | `bool` | `False` | When `True`, plays operating system alert bell upon appearing. |
+| `on_close` | `Callable[[Any], None] \| None` | `None` | Optional callback executed with the user's choice on the main Tk event loop after the dialog closes: `on_close(result)`. Skips `wait_window()` so caller code keeps running, while still calling `grab_set()` immediately (modal to the parent window). |
+| `sound` | `bool` | `False` | When `True`, plays operating system alert bell once upon appearing (init only). |
 
 ---
 
@@ -164,7 +164,7 @@ popup.configure(text="Operation succeeded!", preset="success", border_color="#10
 ```
 
 #### `.cget(attribute_name: str) -> Any`
-Reads an active popup configuration option (`"text"`, `"title"`, `"icon"`, `"preset"`, `"buttons"`, `"width"`, `"height"`, `"border_width"`, `"result"`, etc.). Note: `"buttons"` returns the raw input passed by the caller, `"preset"` returns the explicit `preset` value (not an icon-inferred preset), and `"title"` includes the debug banner when debug mode is enabled.
+Reads an active popup configuration option (`"text"`, `"title"`, `"icon"`, `"preset"`, `"buttons"`, `"default_value"`, `"cancel_value"`, `"on_close"`, `"width"`, `"height"`, `"border_width"`, `"result"`, etc.). Note: `"buttons"` returns the raw input passed by the caller, and `"title"` includes the debug banner when debug mode is enabled.
 ```python
 current_text = popup.cget("text")
 current_preset = popup.cget("preset")
@@ -174,10 +174,10 @@ current_preset = popup.cget("preset")
 
 ### Dialog Lifecycle & Retrieval
 
-#### `.get() -> Any`
-Waits modally (`grab_set()` + `wait_window()`) until the user dismisses the dialog, then returns the selected value. Grab release and window destruction happen when the dialog closes. Calling `.get()` on an already-closed popup returns the stored result immediately.
+#### `.wait() -> Any`
+Blocks execution modally (`grab_set()` + `wait_window()`) until the user dismisses the dialog, then returns the selected value. Grab release and window destruction happen when the dialog closes. Calling `.wait()` on an already-closed popup returns the stored result immediately.
 ```python
-choice = popup.get()
+choice = popup.wait()
 ```
 
 ---

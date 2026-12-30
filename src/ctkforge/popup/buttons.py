@@ -13,23 +13,46 @@ from .constants import ROLE_COLORS
 __all__: list[str] = []
 
 
-def normalize_buttons(raw_buttons: Any) -> list[dict[str, Any]]:
+def normalize_buttons(
+    raw_buttons: Any,
+    role_colors: dict[str, dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
     """Convert various button input styles into a standardized list of button dicts.
 
     Supported input formats:
       - Full dictionary:
           [{"text": "Delete", "value": "del", "role": "destructive"}]
       - Tuples:
-          [("Save", True)]                     -> role defaults to "primary"
-          [("Delete", False, "destructive")]  -> explicit role
+          [("Save", True)]                     -> 1 button: role="primary"
+          [("Yes", True), ("No", False)]       -> 2 buttons: first="primary", second="cancel"
+          [("Delete", False, "destructive")]   -> explicit role
       - Plain strings:
-          ["OK"]               -> 1 button: role="primary"
-          ["Yes", "No"]        -> 2 buttons: first="primary", second="cancel"
-          ["Save", "Skip", "Cancel"] -> 3+ buttons: first="primary", last="cancel", middle="normal"
+          ["OK"]                               -> 1 button: role="primary"
+          ["Yes", "No"]                        -> 2 buttons: first="primary", second="cancel"
+          ["Save", "Skip", "Cancel"]           -> 3+ buttons: first="primary", last="cancel", middle="normal"
 
     Returns:
         List of dicts, each guaranteed to have 'text', 'value', and 'role' keys.
     """
+    valid_roles = role_colors if role_colors is not None else ROLE_COLORS
+
+    def _validate_role(role: str) -> str:
+        if role not in valid_roles:
+            expected = ", ".join(sorted(valid_roles))
+            raise ValueError(f"Invalid button role {role!r}; expected one of: {expected}")
+        return role
+
+    def _default_role(index: int, total: int) -> str:
+        if total == 1:
+            return "primary"
+        if total == 2:
+            return "primary" if index == 0 else "cancel"
+        if index == 0:
+            return "primary"
+        if index == total - 1:
+            return "cancel"
+        return "normal"
+
     if not raw_buttons:
         return [{"text": "OK", "value": "ok", "role": "primary"}]
 
@@ -43,9 +66,9 @@ def normalize_buttons(raw_buttons: Any) -> list[dict[str, Any]]:
     for index, item in enumerate(raw_buttons):
         # 1. Full dictionary format
         if isinstance(item, dict):
-            btn_text = str(item.get("text", item.get("label", "OK")))
+            btn_text = str(item.get("text", "OK"))
             value = item.get("value", btn_text)
-            role = str(item.get("role", "normal"))
+            role = _validate_role(str(item.get("role", "normal")))
             spec: dict[str, Any] = {"text": btn_text, "value": value, "role": role}
 
             # Standard CustomTkinter color overrides per button
@@ -60,34 +83,22 @@ def normalize_buttons(raw_buttons: Any) -> list[dict[str, Any]]:
             if len(item) == 1:
                 btn_text = str(item[0])
                 value = btn_text
-                role = "primary" if index == 0 else "normal"
+                role = _default_role(index, total)
             elif len(item) == 2:
                 btn_text = str(item[0])
                 value = item[1]
-                role = "primary" if index == 0 else "normal"
+                role = _default_role(index, total)
             else:
                 btn_text = str(item[0])
                 value = item[1]
-                role = str(item[2])
+                role = _validate_role(str(item[2]))
             normalized.append({"text": btn_text, "value": value, "role": role})
 
         # 3. Plain string format
         elif isinstance(item, str):
             btn_text = item
             value = item
-
-            if total == 1:
-                role = "primary"
-            elif total == 2:
-                role = "primary" if index == 0 else "cancel"
-            else:
-                if index == 0:
-                    role = "primary"
-                elif index == total - 1:
-                    role = "cancel"
-                else:
-                    role = "normal"
-
+            role = _default_role(index, total)
             normalized.append({"text": btn_text, "value": value, "role": role})
 
         # Fallback for unrecognized types
@@ -120,7 +131,7 @@ def create_button(
     styling = colors_map.get(role, colors_map.get("normal", {}))
 
     kwargs: dict[str, Any] = {
-        "text": spec.get("text", spec.get("label", "OK")),
+        "text": spec.get("text", "OK"),
         "command": lambda: on_click(spec.get("value")),
         "height": 36,
         "corner_radius": 6,

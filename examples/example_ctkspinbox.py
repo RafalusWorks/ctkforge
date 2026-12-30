@@ -25,11 +25,11 @@ def on_change(value: int) -> None:
 
 spinbox = CTkSpinbox(
     master=app,
-    start_value=25,
+    value=25,
     min_value=0,
     max_value=100,
     step=5,
-    command=on_change,
+    on_change=on_change,
 )
 spinbox.pack(pady=10)
 

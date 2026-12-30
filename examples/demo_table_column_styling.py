@@ -226,7 +226,7 @@ def main() -> None:
         headers=HEADERS,
         values=VALUES,
         column_widths={
-            "default": "auto",
+            "default": "fill",
             "ID": 70,
             "Employee Name": 180,
             2: 170,
@@ -237,7 +237,7 @@ def main() -> None:
         formatters={
             "Progress": _format_progress,
         },
-        justify={
+        cell_alignment={
             "default": "left",
             "ID": "center",
             "Salary (£)": "right",

@@ -107,9 +107,9 @@ class WelcomeApp(ctk.CTk):
 
         self.age_spinbox = CTkSpinbox(
             self.spinbox_row,
-            start_value=25,
-            min_value=1,
-            max_value=120,
+            value=25,
+            min_value=5,
+            max_value=100,
             step=5,
             width=90,
             height=30,

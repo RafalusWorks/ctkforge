@@ -4,7 +4,7 @@ Handles single, multiple, and range selections using mouse clicks and arrow keys
 Formats selected cells into tab-separated text ready for the clipboard.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, Literal
 
 from ctkforge.table.data_model import TableDataModel
@@ -67,6 +67,21 @@ class SelectionManager:
     def selected_cells(self) -> set[tuple[int, int]]:
         """Return current set of selected (row, column) tuples."""
         return self._selected_cells
+
+    def get_selected_rows(self) -> list[int]:
+        """Return sorted display row indexes for selected rows or rows containing selected cells."""
+        rows = set(self._selected_rows)
+        for row_idx, _ in self._selected_cells:
+            rows.add(row_idx)
+        return sorted(rows)
+
+    def get_selected_cells(self, visible_cols: Sequence[int]) -> list[tuple[int, int]]:
+        """Return sorted (row, column) coordinates for selected cells or visible cells of selected rows."""
+        cells = set(self._selected_cells)
+        for row_idx in self._selected_rows:
+            for col_idx in visible_cols:
+                cells.add((row_idx, col_idx))
+        return sorted(cells)
 
     @property
     def focused_row(self) -> int | None:
@@ -188,8 +203,8 @@ class SelectionManager:
         self.apply_click(new_r, new_c, is_ctrl=False, is_shift=use_shift)
         return new_r, new_c
 
-    def select_all(self, total_rows: int, total_cols: int) -> None:
-        """Select all visible rows or cells if multiple selection is permitted."""
+    def select_all(self, total_rows: int, visible_cols: Sequence[int]) -> None:
+        """Select all rows or all visible cells if multiple selection is permitted."""
         if self._mode != "multiple":
             return
 
@@ -198,7 +213,7 @@ class SelectionManager:
         else:
             all_cells: set[tuple[int, int]] = set()
             for r in range(total_rows):
-                for c in range(total_cols):
+                for c in visible_cols:
                     all_cells.add((r, c))
             self._selected_cells = all_cells
 
@@ -284,40 +299,44 @@ class SelectionManager:
     def export_tsv(
         self,
         data_model: TableDataModel,
+        visible_cols: Sequence[int],
         format_cell: Callable[[int, Any], str] | None = None,
     ) -> str:
-        """Format selected rows or cells as tab-separated text for the clipboard."""
+        """Format visible selected rows or cells as tab-separated text for the clipboard."""
+        if not visible_cols:
+            return ""
+
+        visible_set = set(visible_cols)
         lines: list[str] = []
 
-        def _format(c: int, val: Any) -> str:
+        def _format_cell_at(display_row: int, col_idx: int) -> str:
+            try:
+                val = data_model.get_cell(display_row, col_idx)
+            except IndexError:
+                return ""
             if format_cell is not None:
-                return format_cell(c, val)
+                return format_cell(col_idx, val)
             return str(val)
 
         if self._target == "row" and self._selected_rows:
             for display_row in sorted(self._selected_rows):
                 if display_row < data_model.row_count:
-                    record = data_model.get_row(display_row)
-                    lines.append("\t".join(_format(c, cell) for c, cell in enumerate(record)))
+                    lines.append("\t".join(_format_cell_at(display_row, col_idx) for col_idx in visible_cols))
         elif self._selected_cells:
-            grouped: dict[int, list[tuple[int, Any]]] = {}
+            grouped: dict[int, list[int]] = {}
             for display_row, col_idx in self._selected_cells:
-                if display_row < data_model.row_count:
-                    try:
-                        val = data_model.get_cell(display_row, col_idx)
-                    except IndexError:
-                        val = ""
-                    grouped.setdefault(display_row, []).append((col_idx, val))
+                if display_row < data_model.row_count and col_idx in visible_set:
+                    grouped.setdefault(display_row, []).append(col_idx)
 
-            for display_row in sorted(grouped.keys()):
-                cells = sorted(grouped[display_row], key=lambda x: x[0])
-                lines.append("\t".join(_format(col_idx, val) for col_idx, val in cells))
+            for display_row in sorted(grouped):
+                cols = sorted(grouped[display_row])
+                lines.append("\t".join(_format_cell_at(display_row, col_idx) for col_idx in cols))
         elif (
-            self._focused_row is not None and self._focused_col is not None and self._focused_row < data_model.row_count
+            self._focused_row is not None
+            and self._focused_col is not None
+            and self._focused_row < data_model.row_count
+            and self._focused_col in visible_set
         ):
-            try:
-                lines.append(_format(self._focused_col, data_model.get_cell(self._focused_row, self._focused_col)))
-            except IndexError:
-                pass
+            lines.append(_format_cell_at(self._focused_row, self._focused_col))
 
         return "\n".join(lines)

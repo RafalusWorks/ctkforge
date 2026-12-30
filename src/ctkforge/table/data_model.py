@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from ctkforge.thumbnail_cache import extract_image_sort_key
 
-SortKey = Literal["str", "int", "float", "date"] | Callable[[Any], Any]
+SortKey = Literal["str", "int", "float", "iso_date"] | Callable[[Any], Any]
 
 __all__ = ["SortKey", "TableDataModel"]
 
@@ -71,19 +71,19 @@ class TableDataModel:
         return res
 
     def set_sort_key_rules(self, rules: SortKey | dict[int | str, SortKey] | None) -> None:
-        """Update column sorting rules while preserving the active baseline when 'default' is omitted."""
+        """Replace column sorting rules with a single key, a per-column dict, or None ('str')."""
+        self._sort_key_default = "str"
+        self._sort_key_cols.clear()
         if rules is None:
             return
-        valid_keys = {"str", "int", "float", "date"}
+        valid_keys = {"str", "int", "float", "iso_date"}
         if callable(rules):
             self._sort_key_default = rules
-            self._sort_key_cols.clear()
             return
         if isinstance(rules, str):
             key = rules.lower()
             if key in valid_keys:
                 self._sort_key_default = key  # type: ignore[assignment]
-                self._sort_key_cols.clear()
             return
         if isinstance(rules, dict):
             if "default" in rules:
@@ -274,7 +274,7 @@ class TableDataModel:
             A tuple of (visual_insert_index, row_id).
         """
         if display_index is not None and self._sort_col is not None:
-            self.freeze_sort()
+            self.commit_sort()
 
         if row_values is None:
             new_record = ["" for _ in range(total_cols)]
@@ -381,7 +381,7 @@ class TableDataModel:
                 except ValueError:
                     return 0.0
 
-        if key == "date":
+        if key == "iso_date":
             return str(raw_val)
 
         return str(raw_val).lower()
@@ -407,8 +407,8 @@ class TableDataModel:
         self._sort_col = None
         self._sort_ascending = True
 
-    def freeze_sort(self) -> None:
-        """Lock current visual sorted order into storage and reset sort flags while preserving row IDs."""
+    def commit_sort(self) -> None:
+        """Commit current visual sorted order into storage and reset sort flags while preserving row IDs."""
         if self._sort_col is None:
             return
         self._values = [self._values[i] for i in self._row_indexes]

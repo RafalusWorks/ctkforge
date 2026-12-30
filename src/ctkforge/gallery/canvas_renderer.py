@@ -44,7 +44,7 @@ class GalleryRenderer:
         selected_text_hex: str,
         label_font: Any,
         label_font_obj: tkfont.Font,
-        justify: str,
+        label_alignment: str,
         hovered_index: int | None,
         formatter: Callable[[Any], Any] | None,
         thumbnail_cache: ThumbnailCache,
@@ -178,10 +178,10 @@ class GalleryRenderer:
 
             display_val = truncate_text(display_str, box_w, label_font_obj)
             label_center_y = y2 - scaled_v_padding - (label_h / 2)
-            if justify == "center":
+            if label_alignment == "center":
                 anchor = "center"
                 x_pos = (x1 + x2) / 2
-            elif justify == "right":
+            elif label_alignment == "right":
                 anchor = "e"
                 x_pos = x2 - scaled_h_padding
             else:

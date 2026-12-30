@@ -75,9 +75,9 @@ class CTkPopup(ctk.CTkToplevel):
         icon: Any = None,
         buttons: Any = None,
         preset: str | None = None,
-        default_button: Any = _SENTINEL,
-        cancel_button: Any = _SENTINEL,
-        callback: Callable[[Any], None] | None = None,
+        default_value: Any = _SENTINEL,
+        cancel_value: Any = _SENTINEL,
+        on_close: Callable[[Any], None] | None = None,
         sound: bool = False,
         wraplength: int = DEFAULT_WRAPLENGTH,
         max_label_height: int = MAX_LABEL_HEIGHT,
@@ -100,9 +100,9 @@ class CTkPopup(ctk.CTkToplevel):
             icon: Image object, file path, stock preset name, or None.
             buttons: List of button strings, tuples, or dicts.
             preset: Preset template name ('info', 'warning', 'error', 'question', 'success').
-            default_button: Value returned when pressing <Return>.
-            cancel_button: Value returned when pressing <Escape> or clicking 'X'.
-            callback: Optional non-blocking callback function (callback(result)).
+            default_value: Value returned when pressing <Return>.
+            cancel_value: Value returned when pressing <Escape> or clicking 'X'.
+            on_close: Optional callback function invoked after close (on_close(result)).
             sound: If True, plays system bell upon appearing.
             wraplength: Maximum horizontal wrap width for short messages in logical pixels.
             max_label_height: Threshold in logical pixels before switching to CTkTextbox.
@@ -114,20 +114,14 @@ class CTkPopup(ctk.CTkToplevel):
             fg_color: Frame background color or theme tuple.
             text_color: Message text color or theme tuple.
             font: Optional CustomTkinter font or font tuple for the message text.
-            **kwargs: Additional parameters forwarded to CTkToplevel or 'message' alias.
+            **kwargs: Additional parameters forwarded to CTkToplevel.
         """
-        # Alias: accept 'message' as an alternate parameter name for 'text'
-        if "message" in kwargs:
-            passed_message = str(kwargs.pop("message"))
-            if not text:
-                text = passed_message
-
         super().__init__(master, **kwargs)
 
         # 1. Immediately withdraw window to prevent geometry jump
         self.withdraw()
 
-        self._callback = callback
+        self.on_close = on_close
         self._result: Any = None
         self._finished: bool = False
         self._sound = sound
@@ -158,8 +152,8 @@ class CTkPopup(ctk.CTkToplevel):
             icon=icon,
             buttons=buttons,
             preset=preset,
-            default_button=default_button,
-            cancel_button=cancel_button,
+            default_value=default_value,
+            cancel_value=cancel_value,
         )
 
         # 3. Setup window protocols and bindings
@@ -173,8 +167,15 @@ class CTkPopup(ctk.CTkToplevel):
             with suppress(tk.TclError):
                 self.bell()
 
-        if self._callback is not None:
+        if self.on_close is not None:
             self.grab_set()
+
+    def _validate_preset(self, preset_name: str) -> str:
+        """Ensure preset_name exists in self.PRESETS."""
+        if preset_name not in self.PRESETS:
+            expected = ", ".join(sorted(self.PRESETS))
+            raise ValueError(f"Unknown preset {preset_name!r}; expected one of: {expected}")
+        return preset_name
 
     def _resolve_initial_state(
         self,
@@ -182,13 +183,11 @@ class CTkPopup(ctk.CTkToplevel):
         icon: Any,
         buttons: Any,
         preset: str | None,
-        default_button: Any,
-        cancel_button: Any,
+        default_value: Any,
+        cancel_value: Any,
     ) -> None:
         """Resolve preset defaults, title text, button actions, and icons."""
-        preset_key = preset
-        if preset_key is None and isinstance(icon, str) and icon in self.PRESETS:
-            preset_key = icon
+        preset_key = self._validate_preset(preset) if preset is not None else None
         self._preset_key = preset_key
 
         preset_config = self.PRESETS.get(preset_key, {}) if preset_key else {}
@@ -204,22 +203,22 @@ class CTkPopup(ctk.CTkToplevel):
 
         # Resolve buttons
         raw_buttons = buttons if buttons is not None else preset_config.get("buttons")
-        self._normalized_buttons = normalize_buttons(raw_buttons)
+        self._normalized_buttons = normalize_buttons(raw_buttons, role_colors=self.ROLE_COLORS)
 
-        # Resolve default (<Return>) and cancel (<Escape> and 'X') buttons
+        # Resolve default (<Return>) and cancel (<Escape> and 'X') return values
         auto_default, auto_cancel = self._resolve_button_defaults()
 
-        if default_button is not _SENTINEL:
-            self._default_value = default_button
-        elif "default_button" in preset_config:
-            self._default_value = preset_config["default_button"]
+        if default_value is not _SENTINEL:
+            self._default_value = default_value
+        elif "default_value" in preset_config:
+            self._default_value = preset_config["default_value"]
         else:
             self._default_value = auto_default
 
-        if cancel_button is not _SENTINEL:
-            self._cancel_value = cancel_button
-        elif "cancel_button" in preset_config:
-            self._cancel_value = preset_config["cancel_button"]
+        if cancel_value is not _SENTINEL:
+            self._cancel_value = cancel_value
+        elif "cancel_value" in preset_config:
+            self._cancel_value = preset_config["cancel_value"]
         else:
             self._cancel_value = auto_cancel
 
@@ -446,7 +445,7 @@ class CTkPopup(ctk.CTkToplevel):
             The configured value.
         """
         match attribute_name:
-            case "text" | "message":
+            case "text":
                 return self._text
             case "title":
                 return self._title_text
@@ -478,12 +477,12 @@ class CTkPopup(ctk.CTkToplevel):
                 return self._wraplength
             case "max_label_height":
                 return self._max_label_height
-            case "default_button":
+            case "default_value":
                 return self._default_value
-            case "cancel_button":
+            case "cancel_value":
                 return self._cancel_value
-            case "callback":
-                return self._callback
+            case "on_close":
+                return self.on_close
             case "result":
                 return self._result
             case _:
@@ -520,9 +519,8 @@ class CTkPopup(ctk.CTkToplevel):
         """Configure text content, typography, and wrapping parameters."""
         text_changed = False
 
-        if "text" in kwargs or "message" in kwargs:
-            raw_text = kwargs.pop("text") if "text" in kwargs else kwargs.pop("message")
-            self._text = str(raw_text)
+        if "text" in kwargs:
+            self._text = str(kwargs.pop("text"))
             text_changed = True
 
         if "wraplength" in kwargs:
@@ -586,18 +584,18 @@ class CTkPopup(ctk.CTkToplevel):
         needs_regeometry = False
         if "buttons" in kwargs:
             self._raw_buttons = kwargs.pop("buttons")
-            self._normalized_buttons = normalize_buttons(self._raw_buttons)
+            self._normalized_buttons = normalize_buttons(self._raw_buttons, role_colors=self.ROLE_COLORS)
             self._render_buttons()
             needs_regeometry = True
             auto_default, auto_cancel = self._resolve_button_defaults()
-            if "default_button" not in kwargs:
+            if "default_value" not in kwargs:
                 self._default_value = auto_default
-            if "cancel_button" not in kwargs:
+            if "cancel_value" not in kwargs:
                 self._cancel_value = auto_cancel
-        if "default_button" in kwargs:
-            self._default_value = kwargs.pop("default_button")
-        if "cancel_button" in kwargs:
-            self._cancel_value = kwargs.pop("cancel_button")
+        if "default_value" in kwargs:
+            self._default_value = kwargs.pop("default_value")
+        if "cancel_value" in kwargs:
+            self._cancel_value = kwargs.pop("cancel_value")
         return needs_regeometry
 
     def _configure_preset(self, kwargs: dict[str, Any]) -> bool:
@@ -606,9 +604,12 @@ class CTkPopup(ctk.CTkToplevel):
             return False
 
         preset_name = kwargs.pop("preset")
-        if preset_name not in self.PRESETS:
+        if preset_name is None:
+            self._preset = None
+            self._preset_key = None
             return False
 
+        self._validate_preset(preset_name)
         self._preset = preset_name
         self._preset_key = preset_name
         preset_config = self.PRESETS[preset_name]
@@ -628,14 +629,14 @@ class CTkPopup(ctk.CTkToplevel):
 
         if "buttons" not in kwargs and preset_config.get("buttons"):
             self._raw_buttons = preset_config["buttons"]
-            self._normalized_buttons = normalize_buttons(self._raw_buttons)
+            self._normalized_buttons = normalize_buttons(self._raw_buttons, role_colors=self.ROLE_COLORS)
             self._render_buttons()
 
-        if "buttons" not in kwargs and "default_button" not in kwargs and "default_button" in preset_config:
-            self._default_value = preset_config["default_button"]
+        if "buttons" not in kwargs and "default_value" not in kwargs and "default_value" in preset_config:
+            self._default_value = preset_config["default_value"]
 
-        if "buttons" not in kwargs and "cancel_button" not in kwargs and "cancel_button" in preset_config:
-            self._cancel_value = preset_config["cancel_button"]
+        if "buttons" not in kwargs and "cancel_value" not in kwargs and "cancel_value" in preset_config:
+            self._cancel_value = preset_config["cancel_value"]
 
         return True
 
@@ -664,8 +665,8 @@ class CTkPopup(ctk.CTkToplevel):
         if "sound" in kwargs:
             self._sound = bool(kwargs.pop("sound"))
 
-        if "callback" in kwargs:
-            self._callback = kwargs.pop("callback")
+        if "on_close" in kwargs:
+            self.on_close = kwargs.pop("on_close")
 
         if kwargs:
             super().configure(require_redraw=require_redraw, **kwargs)
@@ -698,10 +699,10 @@ class CTkPopup(ctk.CTkToplevel):
         with suppress(tk.TclError):
             self.destroy()
 
-        if self._callback is not None:
-            self._callback(self._result)
+        if self.on_close is not None:
+            self.on_close(self._result)
 
-    def get(self) -> Any:
+    def wait(self) -> Any:
         """Synchronously wait for the user to make a choice and return the value."""
         if not self._finished and self.winfo_exists():
             with suppress(tk.TclError):

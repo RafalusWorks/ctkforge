@@ -49,16 +49,16 @@ class GalleryDataModel:
         self._validate_display_index(display_index)
         return self._item_ids[display_index]
 
-    def get_display_item(self, item_id: int) -> int:
-        """Translate a permanent item ID into its current display position."""
+    def get_item_index(self, item_id: int) -> int:
+        """Translate an internal item ID into its current display position."""
         try:
             return self._item_ids.index(item_id)
         except ValueError as err:
             raise IndexError(f"Item ID {item_id} not found in active gallery") from err
 
     def get_item_by_id(self, item_id: int) -> Any:
-        """Return the item value matching the given permanent item ID."""
-        return self._items[self.get_display_item(item_id)]
+        """Return the item value matching the given internal item ID."""
+        return self._items[self.get_item_index(item_id)]
 
     def insert_item(self, display_index: int | None, item: Any = None) -> tuple[int, int]:
         """Insert an item at display_index (or append if None) and return (position, item_id)."""

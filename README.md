@@ -37,7 +37,7 @@ pip install ctkforge
         <li>Smart column sorting &amp; column visibility</li>
         <li>Row and cell selection with inline editing</li>
         <li>Per-cell styling &amp; progress bars</li>
-        <li>Clipboard copy/paste support</li>
+        <li>Clipboard copy support (Ctrl+C)</li>
       </ul>
       <p><a href="docs/table.md">API Reference</a> • <a href="docs/table_user_guide.md">User Guide</a></p>
     </td>

@@ -51,7 +51,7 @@ class ColumnLayoutManager:
             widget: The table widget, used only to read the DPI scaling factor.
             data_model: Source of row counts and cell text for auto-fit sampling.
             show_columns: Initial visibility rules (a single bool or a scoped dict).
-            column_widths: Initial width rules (an int, "auto", or a scoped dict).
+            column_widths: Initial width rules (an int, "fill", or a scoped dict).
             get_total_cols: Returns how many logical columns the table has.
             get_headers: Returns the current header titles, or None when there are none.
             get_canvas_width: Returns the current body canvas width in pixels.
@@ -97,8 +97,10 @@ class ColumnLayoutManager:
         return result
 
     def set_show_columns_rules(self, show_columns: bool | dict[int | str, bool]) -> None:
-        """Apply new visibility rules, keeping the current baseline when a dict omits 'default'."""
+        """Replace visibility rules with a single bool or a per-column dict (defaulting to True)."""
         self._raw_show_columns = show_columns
+        self._show_columns_default = True
+        self._show_columns_cols.clear()
         if isinstance(show_columns, dict):
             default_val, resolved = self._normalize_scoped_dict(show_columns)
             if default_val is not None:
@@ -107,7 +109,6 @@ class ColumnLayoutManager:
                 self._show_columns_cols[col] = bool(is_shown)
         else:
             self._show_columns_default = bool(show_columns)
-            self._show_columns_cols.clear()
 
     def reapply_show_columns_rules(self) -> None:
         """Resolve the stored visibility rules again, so header title keys follow renamed headers."""
@@ -127,7 +128,7 @@ class ColumnLayoutManager:
 
     @property
     def column_widths(self) -> Any:
-        """Return the width rules: an int, "auto", a scoped dict, or None."""
+        """Return the width rules: an int, "fill", a scoped dict, or None."""
         return self._column_widths
 
     @column_widths.setter
@@ -154,7 +155,7 @@ class ColumnLayoutManager:
         min_col_w = scale(self._widget, MIN_COLUMN_WIDTH)
         col_targets = self._resolve_width_targets(visible_cols)
 
-        # Fixed columns take their scaled width; "auto" columns share whatever space is left
+        # Fixed columns take their scaled width; "fill" columns share whatever space is left
         fixed_widths: dict[int, int] = {}
         auto_positions: list[int] = []
         for position, target in enumerate(col_targets):
@@ -192,13 +193,13 @@ class ColumnLayoutManager:
 
     def _default_target_for_col(self, col: int) -> int | str:
         """Return the fallback width target for a column when no explicit size is set."""
-        return DEFAULT_IMAGE_COLUMN_WIDTH if self._is_col_image(col) else "auto"
+        return DEFAULT_IMAGE_COLUMN_WIDTH if self._is_col_image(col) else "fill"
 
     def _resolve_width_targets(self, visible_cols: list[int]) -> list[int | str]:
-        """Pick a width target per visible column: a logical pixel width, or "auto" to share leftover space."""
+        """Pick a width target per visible column: a logical pixel width, or "fill" to share leftover space."""
         raw_widths = self._column_widths
 
-        if raw_widths is None or (isinstance(raw_widths, str) and raw_widths.lower() == "auto"):
+        if raw_widths is None or (isinstance(raw_widths, str) and raw_widths.lower() == "fill"):
             return [self._default_target_for_col(col) for col in visible_cols]
 
         if isinstance(raw_widths, (int, float)):
@@ -206,7 +207,7 @@ class ColumnLayoutManager:
 
         if isinstance(raw_widths, dict):
             default_val, resolved = self._normalize_scoped_dict(raw_widths)
-            fallback = default_val if default_val is not None else "auto"
+            fallback = default_val if default_val is not None else "fill"
             targets: list[int | str] = []
             for col in visible_cols:
                 raw = resolved.get(col, fallback)
@@ -225,7 +226,7 @@ class ColumnLayoutManager:
             return
 
         col_targets = self._resolve_width_targets(visible_cols)
-        has_auto = any(isinstance(target, str) and target.lower() == "auto" for target in col_targets)
+        has_auto = any(isinstance(target, str) and target.lower() == "fill" for target in col_targets)
 
         if has_auto:
             col_widths, _ = self.calculate_geometry(self._get_canvas_width())
@@ -253,7 +254,7 @@ class ColumnLayoutManager:
         sample_rows = min(AUTOFIT_SAMPLE_ROWS, self._data_model.row_count)
         headers = self._get_headers()
 
-        # Freeze existing widths first so fitting one column never resets the others to "auto"
+        # Freeze existing widths first so fitting one column never resets the others to "fill"
         self._ensure_explicit_widths()
 
         for col_index in target_cols:

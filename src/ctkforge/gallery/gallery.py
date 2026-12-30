@@ -89,12 +89,12 @@ class CTkGallery(ctk.CTkFrame):
         card_hover_color: str | tuple[str, str] | None = None,
         text_color: str | tuple[str, str] | None = None,
         font: tuple[str, int] | ctk.CTkFont | str | None = None,
-        justify: Literal["left", "center", "right"] = "center",
+        label_alignment: Literal["left", "center", "right"] = "center",
         # Selection & Interaction
         selection_mode: Literal["single", "multiple", "none"] = "single",
         selected_color: str | tuple[str, str] | None = None,
         selected_text_color: str | tuple[str, str] | None = None,
-        command: Callable[[list[int]], None] | None = None,
+        on_select: Callable[[list[int]], None] | None = None,
         on_double_click: Callable[[int], None] | None = None,
         # Top-Strip Controls, Formatting & Cache
         checkboxes: bool = False,
@@ -126,7 +126,7 @@ class CTkGallery(ctk.CTkFrame):
         self.on_check: Callable[[int, bool], None] | None = on_check
         self.on_expand: Callable[[int], None] | None = on_expand
         self.on_remove: Callable[[int], None] | None = on_remove
-        self.command: Callable[[list[int]], None] | None = command
+        self.on_select: Callable[[list[int]], None] | None = on_select
         self.on_double_click: Callable[[int], None] | None = on_double_click
         self._formatter: Callable[[Any], Any] | None = formatter if callable(formatter) else None
         self._hovered_index: int | None = None
@@ -155,7 +155,7 @@ class CTkGallery(ctk.CTkFrame):
                 "selected_color": selected_color,
                 "selected_text_color": selected_text_color,
                 "font": font,
-                "justify": justify,
+                "label_alignment": label_alignment,
             },
             default_border_color=resolved_border_color,
             get_frame_color=lambda: self._fg_color,
@@ -409,8 +409,8 @@ class CTkGallery(ctk.CTkFrame):
 
     def _notify_command(self) -> None:
         """Invoke the selection callback with the sorted list of selected display positions."""
-        if self.command is not None:
-            self.command(self.get_selected_items())
+        if self.on_select is not None:
+            self.on_select(self.get_selected_items())
 
     # -------------------------------------------------------------------------
     # Rendering Orchestrator
@@ -448,7 +448,7 @@ class CTkGallery(ctk.CTkFrame):
             selected_text_hex=self._style.colors["selected_text"],
             label_font=self._style.scaled_font,
             label_font_obj=self._style.font_obj,
-            justify=self._style.justify,
+            label_alignment=self._style.label_alignment,
             hovered_index=self._hovered_index,
             formatter=self._formatter,
             thumbnail_cache=self._thumbnail_cache,
@@ -571,7 +571,7 @@ class CTkGallery(ctk.CTkFrame):
         """Return the raw item value at display position index."""
         return self._data_model.get_item(index)
 
-    def get_formatted_label(self, index: int) -> str:
+    def get_displayed_label(self, index: int) -> str:
         """Return the resolved label text displayed beneath the card at index."""
         return resolve_image_label(self._data_model.get_item(index), self._formatter)
 
@@ -592,20 +592,20 @@ class CTkGallery(ctk.CTkFrame):
         return self._data_model.get_item_id(display_item)
 
     @overload
-    def get_display_item(self, item_id: int) -> int:
-        """Translate a single permanent item ID into its current display position."""
+    def get_item_index(self, item_id: int) -> int:
+        """Translate a single internal item ID into its current display position."""
         ...
 
     @overload
-    def get_display_item(self, item_id: Sequence[int]) -> list[int]:
-        """Translate multiple permanent item IDs into current display positions."""
+    def get_item_index(self, item_id: Sequence[int]) -> list[int]:
+        """Translate multiple internal item IDs into current display positions."""
         ...
 
-    def get_display_item(self, item_id: int | Sequence[int]) -> int | list[int]:
-        """Translate one or more permanent item IDs into current display positions."""
+    def get_item_index(self, item_id: int | Sequence[int]) -> int | list[int]:
+        """Translate one or more internal item IDs into current display positions."""
         if isinstance(item_id, (list, tuple, set)):
-            return [self._data_model.get_display_item(i) for i in item_id]
-        return self._data_model.get_display_item(item_id)
+            return [self._data_model.get_item_index(i) for i in item_id]
+        return self._data_model.get_item_index(item_id)
 
     def get_item_by_id(self, item_id: int) -> Any:
         """Return the item value matching the permanent item ID."""
@@ -715,7 +715,7 @@ class CTkGallery(ctk.CTkFrame):
             "on_check": lambda: self.on_check,
             "on_expand": lambda: self.on_expand,
             "on_remove": lambda: self.on_remove,
-            "command": lambda: self.command,
+            "on_select": lambda: self.on_select,
             "on_double_click": lambda: self.on_double_click,
             "formatter": lambda: self._formatter,
             "image_cache_size": lambda: self._thumbnail_cache.max_size,
@@ -736,7 +736,7 @@ class CTkGallery(ctk.CTkFrame):
             "on_check": self._configure_on_check,
             "on_expand": self._configure_on_expand,
             "on_remove": self._configure_on_remove,
-            "command": self._configure_command,
+            "on_select": self._configure_on_select,
             "on_double_click": self._configure_on_double_click,
             "formatter": self._configure_formatter,
             "image_cache_size": self._configure_image_cache_size,
@@ -807,9 +807,9 @@ class CTkGallery(ctk.CTkFrame):
         """Set the remove button callback."""
         self.on_remove = callback
 
-    def _configure_command(self, callback: Callable[[list[int]], None] | None) -> None:
+    def _configure_on_select(self, callback: Callable[[list[int]], None] | None) -> None:
         """Set the selection change callback."""
-        self.command = callback
+        self.on_select = callback
 
     def _configure_on_double_click(self, callback: Callable[[int], None] | None) -> None:
         """Set the card double-click callback."""

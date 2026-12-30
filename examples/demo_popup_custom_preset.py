@@ -22,8 +22,8 @@ CTkPopup.PRESETS["my_custom_preset"] = {
         {"text": "Discard", "value": "discard", "role": "destructive"},
         {"text": "Keep Editing", "value": "cancel", "role": "cancel"},
     ],
-    "default_button": "save",
-    "cancel_button": "cancel",
+    "default_value": "save",
+    "cancel_value": "cancel",
 }
 
 
@@ -35,8 +35,8 @@ def show_popup(parent: ctk.CTk) -> str | None:
         preset="my_custom_preset",
         sound=True,
     )
-    # .get() returns "save", "discard", or "cancel"
-    return popup.get()
+    # .wait() returns "save", "discard", or "cancel"
+    return popup.wait()
 
 
 def main() -> None:

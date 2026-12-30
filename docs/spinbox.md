@@ -1,6 +1,6 @@
 # CustomTkinter Spinbox (CTkSpinbox)
 
-A compact, modern numeric entry widget for CustomTkinter featuring stacked vertical stepper buttons, keyboard navigation, and mouse wheel scrolling.
+A compact, modern **integer** entry widget for CustomTkinter featuring stacked vertical stepper buttons, keyboard navigation, and mouse wheel scrolling.
 
 <img width="1280" height="620" alt="CustomTkinter spinbox (CTkSpinbox) demo showing vertical stepper buttons, keyboard, and mouse wheel control" src="https://github.com/user-attachments/assets/3f358ec3-5a72-41a4-98e7-3cfad726f96f" />
 
@@ -42,11 +42,11 @@ spinbox = CTkSpinbox(
     master=app,
     width=100,
     height=32,
-    start_value=25,
+    value=25,
     min_value=0,
     max_value=100,
     step=5,
-    command=on_value_change,
+    on_change=on_value_change,
 )
 spinbox.pack(pady=10)
 
@@ -64,7 +64,7 @@ CTkSpinbox(
     master: Any,
     width: int = 70,
     height: int = 28,
-    start_value: int = 0,
+    value: int = 0,
     min_value: int = 0,
     max_value: int = 100,
     step: int = 5,
@@ -77,8 +77,8 @@ CTkSpinbox(
     button_color: str | tuple[str, str] | None = None,
     button_hover_color: str | tuple[str, str] | None = None,
     state: str = "normal",
-    justify: str = "center",
-    command: Callable[[int], None] | None = None,
+    text_alignment: str = "center",
+    on_change: Callable[[int], None] | None = None,
     **kwargs: Any,
 )
 ```
@@ -97,9 +97,9 @@ Additional `**kwargs` are forwarded to `ctk.CTkFrame`.
 
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `start_value` | `int` | `0` | Initial integer value displayed on instantiation, automatically clamped within `[min_value, max_value]`. |
-| `min_value` | `int` | `0` | Minimum allowed integer bound. Lower attempts are clamped to this value. |
-| `max_value` | `int` | `100` | Maximum allowed integer bound. Higher attempts are clamped to this value. |
+| `value` | `int` | `0` | Current integer value (integers only; typed floats revert to the previous value). Automatically clamped within `[min_value, max_value]`. Supported in `cget("value")` and `configure(value=...)`. |
+| `min_value` | `int` | `0` | Minimum allowed integer bound. Lower attempts are clamped to this value. Must be `<= max_value` (raises `ValueError` otherwise). |
+| `max_value` | `int` | `100` | Maximum allowed integer bound. Higher attempts are clamped to this value. Must be `>= min_value` (raises `ValueError` otherwise). |
 | `step` | `int` | `5` | Delta added or subtracted on each tick or arrow navigation. Enforced to a minimum of `1`. |
 
 ### Appearance & Theming
@@ -119,9 +119,9 @@ Additional `**kwargs` are forwarded to `ctk.CTkFrame`.
 
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `state` | `str` | `"normal"` | Interaction state: `"normal"` or `"disabled"`. When disabled, both text entry and stepper buttons are locked. |
-| `justify` | `str` | `"center"` | Horizontal text alignment inside the entry field (`"left"`, `"center"`, or `"right"`). |
-| `command` | `Callable[[int], None] \| None` | `None` | Callback executed whenever the numeric value changes: `def on_change(value: int): ...` |
+| `state` | `str` | `"normal"` | Interaction state: `"normal"` or `"disabled"` (raises `ValueError` for other values, including `"readonly"`). When disabled, text entry and stepper buttons are locked, while programmatic `.set()` still works. |
+| `text_alignment` | `str` | `"center"` | Horizontal text alignment inside the entry field (`"left"`, `"center"`, or `"right"`). Raises `ValueError` for other values. |
+| `on_change` | `Callable[[int], None] \| None` | `None` | Callback executed whenever the integer value actually changes: `def on_change(value: int): ...` |
 
 ---
 
@@ -157,11 +157,14 @@ Returns the current numeric value as an integer.
 current_val = spinbox.get()
 ```
 
-### `.set(value: int) -> None`
-Sets the numeric value, automatically clamping it within `[min_value, max_value]`. Updates the inner entry text and triggers the `command` callback if defined.
+### `.set(value: int, notify: bool = True) -> None`
+Sets the integer value, automatically clamping it within `[min_value, max_value]`. Updates the inner entry text and triggers `on_change` only when `notify=True` and the clamped value actually changes.
 ```python
 # Set value directly (will clamp to limits):
 spinbox.set(50)
+
+# Load a saved value without firing on_change:
+spinbox.set(25, notify=False)
 ```
 
 ### `.focus() -> None`
@@ -177,3 +180,4 @@ spinbox.focus()
 ```python
 val_entry = spinbox.entry
 ```
+> Editing `spinbox.entry` directly bypasses clamping until `<Return>`, `<FocusOut>`, or `.set()`.

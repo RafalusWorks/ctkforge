@@ -26,16 +26,23 @@ Repository: https://github.com/RafalusWorks/ctkforge
 - Use `CTkTable` instead of `ttk.Treeview` or widget grids inside `CTkScrollableFrame`.
 - Use `CTkGallery` instead of placing image cards inside `CTkScrollableFrame`.
 - Never call `ttk.Treeview` methods (`heading`, `column`, `item`, `see`). Use `headers`, `configure(...)`, `get_row` / `update_row`, and `scroll_to`.
-- `display_row` / `display_item` changes on sort/insert/delete; `row_id` / `item_id` never changes. Translate with `get_row_id()` / `get_display_row()` / `get_row_by_id()` on `CTkTable` and `get_item_id()` / `get_display_item()` / `get_item_by_id()` on `CTkGallery`.
-- `CTkGallery` top-strip callbacks receive permanent `item_id`: `on_check(item_id, checked)`, `on_expand(item_id)`, `on_remove(item_id)`, `on_double_click(item_id)`. Clicking `×` does not auto-delete.
-- `CTkGallery` uses host-side sorting: sort your list and pass it to `configure(items=...)`.
+- `display_row` / `display_item` changes on sort/insert/delete; internal `row_id` / `item_id` stays attached across mutations, **but resets to `0..N-1` on `configure(values=...)` / `configure(items=...)`**. Translate with `get_row_id()` / `get_display_row()` / `get_row_by_id()` on `CTkTable` and `get_item_id()` / `get_item_index()` / `get_item_by_id()` on `CTkGallery`.
+- `CTkGallery` top-strip callbacks receive internal `item_id`: `on_check(item_id, checked)`, `on_expand(item_id)`, `on_remove(item_id)`, `on_double_click(item_id)`. Clicking `×` does not auto-delete, and `⤢` has no built-in viewer.
+- `CTkGallery` uses host-side sorting: sort your list and pass it to `configure(items=...)`. (Note: `card_gap` defaults to `15` px.)
 - Shared image helpers live in `ctkforge.thumbnail_cache` and `ctkforge.image_controls` (not `ctkforge.table.thumbnail_cache`).
 - `on_cell_edit` signature: `(row_id: int, col: int, old_val: Any, new_val: Any) -> None`.
 - `on_cell_double_click` signature: `(row_id: int, col: int) -> None` (mouse double-click on non-editable cells only; does not fire on `Enter`).
 - Mark image columns with `column_types={"Photo": "image"}` (not `image_columns`). Image columns are always read-only, default to `120` px width, lock drag-resize/auto-fit, and sort by lowercase file name.
 - Image cells and gallery items accept `str | Path`, `(path, label)` (`""` hides label without shifting thumbnail), or `None` / `""` (blank cell/tile).
 - Formatters on `"image"` columns and `CTkGallery` receive the extracted path (`str | Path`) so switching labels does not reload thumbnails. Do not perform uncached disk I/O inside formatters.
-- `copyable` defaults to `False`. When `True`, `Ctrl+C` and `copy_selection()` copy only visible text: formatted text for formatted columns, and label text for image columns.
+- `copyable` defaults to `False` and only gates `Ctrl+C` (`copy_selection()` always works; `Cmd+C` is not bound). Both row and cell modes copy visible columns only (formatted text / image label), excluding hidden `show_columns` and trailing surplus values; short rows pad missing visible cells with `""` without calling formatters.
+- `get_selected_rows()` and `get_selected_cells()` work in both `selection_target` modes: in `"cell"` mode `get_selected_rows()` returns sorted unique rows of selected cells, and in `"row"` mode `get_selected_cells()` expands selected rows to visible columns only.
+- `column_widths="fill"` shares viewport width (does not fit to text — use `auto_fit_column()` / `auto_fit_columns()`, which freeze all flexing columns). `"image"` columns ignore `"fill"` and default to `120` px.
+- `commit_sort()` permanently overwrites baseline order (cannot be undone by `clear_sort()`; sorting stays enabled). `sort_key="iso_date"` compares plain `str(raw_val)` (ISO `YYYY-MM-DD` only).
+- `CTkTable` scoped dicts **always replace** previous rules on `configure()` (`editable`, `show_columns`, `header_sortable`, `column_types`, `sort_key`, `column_widths`, `formatters`, `text_color`, `font`, `cell_alignment`, `header_*`).
+- Selection callback is `on_select` (not `command`) on both `CTkTable` and `CTkGallery`. Body alignment is `cell_alignment` on `CTkTable` and `label_alignment` on `CTkGallery`. Display text getters are `get_displayed_cell()` and `get_displayed_label()`.
+- `CTkPopup`: Call `.wait()` (not `.get()`) to block and retrieve the result. Use `on_close` (not `callback`), `default_value` / `cancel_value` (not `default_button` / `cancel_button`), and `text` (no `message` alias). `icon` only sets the image — pass `preset=...` explicitly. Unknown presets and button roles raise `ValueError`.
+- `CTkSpinbox`: Integer-only spinbox using `value`, `text_alignment`, and `on_change` (not `start_value`, `justify`, or `command`). `.set(value, notify=True)` fires `on_change` only when the clamped value actually changes. `state` accepts `"normal"` or `"disabled"` only.
 - Schedule table/gallery updates from background threads on the main thread with `app.after(0, ...)`.
 - `CTkLabel.configure(image=None)` in CustomTkinter leaves the inner `tk.Label` image attached; clear `label._label.configure(image="")` before releasing your `CTkImage` reference.
 

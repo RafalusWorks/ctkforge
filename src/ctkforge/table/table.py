@@ -109,12 +109,14 @@ class CTkTable(ctk.CTkFrame):
         # Dataset, Rows & Columns
         values: list[list[Any]] | None = None,
         show_columns: bool | dict[int | str, bool] = True,
-        column_widths: int | Literal["auto"] | dict[int | str, int | Literal["auto"]] | None = None,
-        sort_key: Literal["str", "int", "float", "date"]
+        column_widths: int | Literal["fill"] | dict[int | str, int | Literal["fill"]] | None = None,
+        sort_key: Literal["str", "int", "float", "iso_date"]
         | Callable[[Any], Any]
-        | dict[int | str, Literal["str", "int", "float", "date"] | Callable[[Any], Any]]
+        | dict[int | str, Literal["str", "int", "float", "iso_date"] | Callable[[Any], Any]]
         | None = None,
-        justify: Literal["left", "center", "right"] | dict[int | str, Literal["left", "center", "right"]] | None = None,
+        cell_alignment: Literal["left", "center", "right"]
+        | dict[int | str, Literal["left", "center", "right"]]
+        | None = None,
         text_color: str | tuple[str, str] | dict[int | str, str | tuple[str, str]] | None = None,
         font: tuple[str, int] | ctk.CTkFont | str | dict[int | str, Any] | None = None,
         row_height: int = DEFAULT_ROW_HEIGHT,
@@ -125,7 +127,7 @@ class CTkTable(ctk.CTkFrame):
         selection_mode: Literal["single", "multiple", "none"] = "single",
         selected_color: str | tuple[str, str] | None = None,
         selected_text_color: str | tuple[str, str] | None = None,
-        command: Callable[[Any], None] | None = None,
+        on_select: Callable[[Any], None] | None = None,
         copyable: bool = False,
         # In-Place Cell Editing
         editable: bool | dict[int | str, bool] = False,
@@ -190,7 +192,7 @@ class CTkTable(ctk.CTkFrame):
                 "row_color": row_color,
                 "alternate_row_color": alternate_row_color,
                 "header_hover_color": header_hover_color,
-                "justify": justify,
+                "cell_alignment": cell_alignment,
                 "header_alignment": header_alignment,
             },
             divider_color=resolved_border_color,
@@ -254,7 +256,7 @@ class CTkTable(ctk.CTkFrame):
 
         self._row_height: int = max(MIN_ROW_HEIGHT, row_height)
         self._header_height: int = max(MIN_HEADER_HEIGHT, header_height)
-        self.command: Callable[[Any], None] | None = command
+        self.on_select: Callable[[Any], None] | None = on_select
         self._copyable: bool = copyable
 
         # Grid, header and body canvases, scrollbars, and corner fillers
@@ -564,8 +566,10 @@ class CTkTable(ctk.CTkFrame):
         raise ValueError(f"Invalid column type {value!r}; expected one of: {expected}")
 
     def _set_column_types_rules(self, column_types: ColumnType | dict[int | str, ColumnType]) -> None:
-        """Update column type rules, keeping the baseline when a dict omits 'default'."""
+        """Replace column type rules with a single type or a per-column dict (defaulting to 'text')."""
         self._raw_column_types = column_types
+        self._column_types_default = "text"
+        self._column_types_cols.clear()
         if isinstance(column_types, dict):
             default_val, resolved = self._style.normalize_scoped_dict(column_types)
             if default_val is not None:
@@ -574,7 +578,6 @@ class CTkTable(ctk.CTkFrame):
                 self._column_types_cols[col_idx] = self._normalize_column_type(col_type)
         else:
             self._column_types_default = self._normalize_column_type(column_types)
-            self._column_types_cols.clear()
 
     def _is_image_column(self, col: int) -> bool:
         """Return whether the given logical column is configured to display images."""
@@ -594,8 +597,10 @@ class CTkTable(ctk.CTkFrame):
         return str(value)
 
     def _set_editable_rules(self, editable: bool | dict[int | str, bool]) -> None:
-        """Update editable state, preserving baseline when 'default' is omitted in incremental dict reconfigures."""
+        """Replace editable rules with a single bool or a per-column dict (defaulting to False)."""
         self._raw_editable = editable
+        self._editable_default = False
+        self._editable_cols.clear()
         if isinstance(editable, dict):
             default_val, resolved = self._style.normalize_scoped_dict(editable)
             if default_val is not None:
@@ -604,7 +609,6 @@ class CTkTable(ctk.CTkFrame):
                 self._editable_cols[k] = bool(v)
         else:
             self._editable_default = bool(editable)
-            self._editable_cols.clear()
 
     def _has_editable_cells(self) -> bool:
         """Check whether at least one column permits cell editing."""
@@ -687,9 +691,9 @@ class CTkTable(ctk.CTkFrame):
         if new_val != str(old_val):
             old_val, row_id = self._data_model.update_cell(visual_r, c, new_val)
 
-            # Freeze current visual order if editing the active sort column
+            # Commit current visual order if editing the active sort column
             if self._data_model.sort_column == c:
-                self._data_model.freeze_sort()
+                self._data_model.commit_sort()
 
             if self.on_cell_edit is not None:
                 self.on_cell_edit(row_id, c, old_val, new_val)
@@ -876,11 +880,11 @@ class CTkTable(ctk.CTkFrame):
 
     def _notify_command(self) -> None:
         """Fire the user-provided selection callback with current selected items."""
-        if self.command:
+        if self.on_select:
             selected = (
                 self.get_selected_rows() if self._selection_manager.target == "row" else self.get_selected_cells()
             )
-            self.command(selected)
+            self.on_select(selected)
 
     # -------------------------------------------------------------------------
     # Column Auto-Fit
@@ -891,7 +895,7 @@ class CTkTable(ctk.CTkFrame):
         self._layout_mgr.auto_fit_columns(columns)
 
     def auto_fit_column(self, col_index: int | str) -> None:
-        """Calculate and snap column width to fit header and cell text without locking other columns."""
+        """Calculate and snap column width to fit header and cell text (freezes flexing 'fill' columns)."""
         self._layout_mgr.auto_fit_column(col_index)
 
     # -------------------------------------------------------------------------
@@ -1050,12 +1054,12 @@ class CTkTable(ctk.CTkFrame):
     # -------------------------------------------------------------------------
 
     def get_selected_rows(self) -> list[int]:
-        """Return sorted list of selected display row indexes."""
-        return sorted(self._selection_manager.selected_rows)
+        """Return sorted display row indexes for selected rows or rows containing selected cells."""
+        return self._selection_manager.get_selected_rows()
 
     def get_selected_cells(self) -> list[tuple[int, int]]:
-        """Return sorted list of selected (row, column) cell coordinates."""
-        return sorted(self._selection_manager.selected_cells)
+        """Return sorted (row, column) coordinates for selected cells or visible cells of selected rows."""
+        return self._selection_manager.get_selected_cells(self._layout_mgr.get_visible_columns())
 
     def select_row(self, row_index: int, notify: bool = True) -> None:
         """Select a single row by display index."""
@@ -1080,9 +1084,8 @@ class CTkTable(ctk.CTkFrame):
         self._redraw()
 
     def select_all(self, notify: bool = True) -> None:
-        """Select all visible rows or cells if multiple mode is active."""
-        total_cols = self._get_total_cols()
-        self._selection_manager.select_all(self._data_model.row_count, total_cols)
+        """Select all rows or all visible cells if multiple mode is active."""
+        self._selection_manager.select_all(self._data_model.row_count, self._layout_mgr.get_visible_columns())
         if notify:
             self._notify_command()
         self._redraw()
@@ -1151,8 +1154,12 @@ class CTkTable(ctk.CTkFrame):
             self._redraw()
 
     def copy_selection(self) -> str:
-        """Copy selected rows or cells to the system clipboard as TSV."""
-        tsv_data = self._selection_manager.export_tsv(self._data_model, format_cell=self._format_cell)
+        """Copy visible selected rows or cells to the system clipboard as TSV."""
+        tsv_data = self._selection_manager.export_tsv(
+            self._data_model,
+            visible_cols=self._layout_mgr.get_visible_columns(),
+            format_cell=self._format_cell,
+        )
         if tsv_data:
             with suppress(tk.TclError):
                 root = self.winfo_toplevel()
@@ -1253,8 +1260,8 @@ class CTkTable(ctk.CTkFrame):
         if redraw:
             self._redraw()
 
-    def get_formatted_cell(self, row_index: int, col_index: int | str) -> str:
-        """Return the formatted display text of a cell at display row and column."""
+    def get_displayed_cell(self, row_index: int, col_index: int | str) -> str:
+        """Return the displayed text of a cell at display row and column."""
         c = self._style.resolve_col_index(col_index)
         if c is None:
             raise IndexError(f"Column '{col_index}' not found")
@@ -1418,10 +1425,10 @@ class CTkTable(ctk.CTkFrame):
         self._data_model.clear_sort()
         self._redraw()
 
-    def freeze_sort(self) -> None:
-        """Lock current visual sorted order into storage and reset sort state while preserving row IDs."""
+    def commit_sort(self) -> None:
+        """Commit current visual sorted order into baseline storage and reset sort state while preserving row IDs."""
         self._commit_edit()
-        self._data_model.freeze_sort()
+        self._data_model.commit_sort()
         self._redraw()
 
     def get_sort_state(self) -> tuple[int | None, bool]:
@@ -1509,8 +1516,9 @@ class CTkTable(ctk.CTkFrame):
             "image_remove_button": lambda: self._image_remove_button,
             "on_image_expand": lambda: self.on_image_expand,
             "on_image_remove": lambda: self.on_image_remove,
+            "on_cell_edit": lambda: self.on_cell_edit,
             "on_cell_double_click": lambda: self.on_cell_double_click,
-            "command": lambda: self.command,
+            "on_select": lambda: self.on_select,
         }
 
     def _create_option_setters(self) -> dict[str, Callable[[Any], None]]:
@@ -1545,7 +1553,7 @@ class CTkTable(ctk.CTkFrame):
             "sort_key": self._configure_sort_key,
             "on_cell_edit": self._configure_on_cell_edit,
             "on_cell_double_click": self._configure_on_cell_double_click,
-            "command": self._configure_command,
+            "on_select": self._configure_on_select,
         }
 
     def _get_formatters_setting(
@@ -1702,9 +1710,9 @@ class CTkTable(ctk.CTkFrame):
         """Set the function called after a cell value changes."""
         self.on_cell_edit = callback
 
-    def _configure_command(self, callback: Callable[[Any], None] | None) -> None:
+    def _configure_on_select(self, callback: Callable[[Any], None] | None) -> None:
         """Set the function called when the selection changes."""
-        self.command = callback
+        self.on_select = callback
 
     @override
     def bind(

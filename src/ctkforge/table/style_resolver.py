@@ -28,7 +28,7 @@ COLOR_OPTIONS: Final = frozenset(
     }
 )
 FONT_OPTIONS: Final = frozenset({"font", "header_font"})
-ALIGNMENT_OPTIONS: Final = frozenset({"justify", "header_alignment"})
+ALIGNMENT_OPTIONS: Final = frozenset({"cell_alignment", "header_alignment"})
 STYLE_OPTIONS: Final = COLOR_OPTIONS | FONT_OPTIONS | ALIGNMENT_OPTIONS
 
 _VALID_ALIGNMENTS: Final = ("left", "center", "right")
@@ -342,7 +342,7 @@ class StyleResolver:
 
     def get_column_alignments(self) -> dict[int, str]:
         """Return the text alignment ('left', 'center', 'right') of each column that has one, by column index."""
-        return self._get_alignments("justify")
+        return self._get_alignments("cell_alignment")
 
     def get_header_alignments(self) -> dict[int, str]:
         """Return the header text alignment of each column that has one, by column index."""

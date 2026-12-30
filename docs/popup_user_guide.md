@@ -21,7 +21,7 @@ CTkPopup is a modern, DPI-aware CustomTkinter popup messagebox and modal dialog 
 
 ## 1. Quickstart
 
-Pass `master=app` to center the popup modally over your application window, then call `.get()` to retrieve the result:
+Pass `master=app` to center the popup modally over your application window, then call `.wait()` to block and retrieve the result:
 
 ```python
 import customtkinter as ctk
@@ -37,7 +37,7 @@ popup = CTkPopup(
     preset="question",
 )
 
-if popup.get() == "yes":
+if popup.wait() == "yes":
     print("User confirmed.")
 else:
     print("User cancelled.")
@@ -63,28 +63,28 @@ Presets preconfigure the title, stock icon, action buttons, and keyboard shortcu
 
 ```python
 # 1. Information
-CTkPopup(master=app, text="Export completed.", preset="info").get()
+CTkPopup(master=app, text="Export completed.", preset="info").wait()
 
 # 2. Warning
-if CTkPopup(master=app, text="File exists. Overwrite?", preset="warning").get() == "ok":
+if CTkPopup(master=app, text="File exists. Overwrite?", preset="warning").wait() == "ok":
     overwrite()
 
 # 3. Error
-CTkPopup(master=app, text="Connection timed out.", preset="error").get()
+CTkPopup(master=app, text="Connection timed out.", preset="error").wait()
 
 # 4. Question
-if CTkPopup(master=app, text="Save before closing?", preset="question").get() == "yes":
+if CTkPopup(master=app, text="Save before closing?", preset="question").wait() == "yes":
     save()
 
 # 5. Success
-CTkPopup(master=app, text="Record saved successfully.", preset="success").get()
+CTkPopup(master=app, text="Record saved successfully.", preset="success").wait()
 ```
 
 ### Omitted Preset (`preset=None`)
 When `preset` is omitted, `CTkPopup` renders a clean alert with no icon and a single `[ OK ]` button returning `"ok"`:
 
 ```python
-result = CTkPopup(master=app, text="System maintenance scheduled for midnight.").get()
+result = CTkPopup(master=app, text="System maintenance scheduled for midnight.").wait()
 # Returns "ok"
 ```
 
@@ -101,14 +101,14 @@ choice = CTkPopup(
     master=app,
     text="Choose action:",
     buttons=["Save", "Discard", "Cancel"],
-).get()
+).wait()
 # Returns "Save", "Discard", or "Cancel"
 ```
 
 ### Method B: Tuples `(text, [value], [role])`
 ```python
 # Explicit return tokens and roles
-# When role is omitted, the first tuple defaults to "primary" and others to "normal"
+# When role is omitted: 1 button="primary", 2 buttons="primary"+"cancel", 3+ buttons="primary"+"normal"...+"cancel"
 resolution = CTkPopup(
     master=app,
     text="Select resolution:",
@@ -117,7 +117,7 @@ resolution = CTkPopup(
         ("Ultra 4K", 2160, "primary"),
         ("Cancel", 0, "cancel"),
     ],
-).get()
+).wait()
 # Returns 1080, 2160, or 0
 ```
 
@@ -132,13 +132,13 @@ action = CTkPopup(
         {"text": "Overwrite", "value": "overwrite", "role": "destructive"},
         {"text": "Cancel", "value": "cancel", "role": "cancel"},
     ],
-).get()
+).wait()
 # Returns "rename", "overwrite", or "cancel"
 ```
 
 ### Supported Roles
 * `"primary"`: Active CustomTkinter theme accent color. Bound to `<Return>`.
-* `"destructive"`: Danger red styling. Keyboard activation is governed by `default_button` and `cancel_button` (e.g., the `error` preset and single-button dialogs bind `<Return>`/`<Escape>` to it).
+* `"destructive"`: Danger red styling. Keyboard activation is governed by `default_value` and `cancel_value` (e.g., the `error` preset and single-button dialogs bind `<Return>`/`<Escape>` to it).
 * `"cancel"`: Soft muted gray. Bound to `<Escape>` and window `X`.
 * `"normal"`: Secondary neutral gray.
 
@@ -148,10 +148,10 @@ For custom color overrides per button (`fg_color`, `hover_color`, `text_color`),
 
 ## 4. Keyboard Navigation & Dismissal
 
-* **`<Return>`**: Triggers `default_button` (if set), the preset's `default_button`, the first `"primary"` button, or the first button if none is `"primary"`.
-* **`<Escape>` & Window `X`**: Triggers `cancel_button` (if set), the preset's `cancel_button`, the first `"cancel"` button, the sole button in single-button dialogs, or returns `None` when 2+ buttons have no `"cancel"` role.
+* **`<Return>`**: Triggers `default_value` (if set), the preset's `default_value`, the first `"primary"` button, or the first button if none is `"primary"`.
+* **`<Escape>` & Window `X`**: Triggers `cancel_value` (if set), the preset's `cancel_value`, the first `"cancel"` button, the sole button in single-button dialogs, or returns `None` when 2+ buttons have no `"cancel"` role.
 
-Both `default_button` and `cancel_button` match **return values**, not button label text.
+Both `default_value` and `cancel_value` match **return values**, not button label text.
 
 ### Custom Key Mappings
 ```python
@@ -159,8 +159,8 @@ popup = CTkPopup(
     master=app,
     text="Launch rocket?",
     buttons=["Launch", "Abort"],
-    default_button="Launch",  # Bound to <Return>
-    cancel_button="Abort",  # Bound to <Escape> and window close 'X'
+    default_value="Launch",  # Bound to <Return>
+    cancel_value="Abort",  # Bound to <Escape> and window close 'X'
 )
 ```
 
@@ -177,13 +177,13 @@ Messages exceeding 300 vertical logical pixels (`max_label_height` default) auto
 ### Blocking Mode (Default)
 Halts caller execution modally until the user interacts:
 ```python
-choice = CTkPopup(master=app, text="Proceed?", preset="question").get()
+choice = CTkPopup(master=app, text="Proceed?", preset="question").wait()
 if choice == "yes":
     proceed()
 ```
 
-### Non-Blocking Mode (`callback=...`)
-Skips `wait_window()` so the caller keeps running, and invokes `callback(result)` on the main Tk event loop when the dialog closes. The popup still calls `grab_set()`, so it remains modal to the parent window:
+### Callback Mode (`on_close=...`)
+Skips `wait_window()` so the caller keeps running, and invokes `on_close(result)` on the main Tk event loop when the dialog closes. The popup still calls `grab_set()`, so it remains modal to the parent window:
 ```python
 def on_dismiss(choice: str) -> None:
     print(f"User chose: {choice}")
@@ -193,7 +193,7 @@ CTkPopup(
     master=app,
     text="Operation in progress...",
     buttons=["Stop", "Dismiss"],
-    callback=on_dismiss,
+    on_close=on_dismiss,
 )
 # Execution continues immediately to the next statement
 ```
@@ -228,15 +228,15 @@ Icons are resolved through three sources:
 
 ### 1. Stock Keyword
 Pass any of the 5 built-in names: `"info"`, `"warning"`, `"error"`, `"question"`, `"success"`.
-> On initialization only (`preset=None`), passing a stock icon keyword also activates that preset's default title, buttons, and keybindings. Calling `.configure(icon=...)` later only swaps the image.
+> `icon` only sets the image — pass `preset=...` separately if you want that preset's title, buttons, and keyboard defaults.
 ```python
-CTkPopup(master=app, text="Done.", icon="success").get()
+CTkPopup(master=app, text="Done.", icon="success").wait()
 ```
 
 ### 2. Image File Path
 Pass a `Path` or path string to a `.png`, `.ico`, or `.jpg` file. Paths resolve across normal runs and PyInstaller frozen executables.
 ```python
-CTkPopup(master=app, text="Custom Branding", icon="assets/logo.png").get()
+CTkPopup(master=app, text="Custom Branding", icon="assets/logo.png").wait()
 ```
 > If a custom icon path cannot be found, a warning is printed to `sys.stderr`. When a preset is active, its stock icon is displayed as a fallback; when `preset` is `None`, no icon is shown.
 
@@ -252,7 +252,7 @@ custom_icon = ctk.CTkImage(
     dark_image=Image.open(resource_path("assets/icon_light.png")),
     size=(64, 64),
 )
-CTkPopup(master=app, text="Theme-aware icon", icon=custom_icon).get()
+CTkPopup(master=app, text="Theme-aware icon", icon=custom_icon).wait()
 ```
 
 ---
@@ -273,8 +273,8 @@ CTkPopup.PRESETS["question"] = {
         {"text": "Oui", "value": "oui", "role": "primary"},
         {"text": "Non", "value": "non", "role": "cancel"},
     ],
-    "default_button": "oui",
-    "cancel_button": "non",
+    "default_value": "oui",
+    "cancel_value": "non",
 }
 ```
 

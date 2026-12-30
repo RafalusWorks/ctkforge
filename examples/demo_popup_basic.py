@@ -22,8 +22,8 @@ def show_popup(parent: ctk.CTk) -> bool:
         preset="question",
         sound=True,
     )
-    # .get() blocks until the user clicks a button or dismisses the window
-    return popup.get() == "yes"
+    # .wait() blocks until the user clicks a button or dismisses the window
+    return popup.wait() == "yes"
 
 
 def main() -> None:

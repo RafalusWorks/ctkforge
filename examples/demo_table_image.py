@@ -4,7 +4,7 @@ Demonstrates:
   - Read-only image column with shrink-to-fit thumbnails and reserved label zone.
   - Bare Path, (path, label), empty-label (path, ""), missing-file fallback, and blank None cells.
   - Switching thumbnail labels dynamically with set_column_formatter without reloading images.
-  - Single-click side preview via command and double-click status via on_cell_double_click(row_id, col).
+  - Single-click side preview via on_select and double-click status via on_cell_double_click(row_id, col).
   - Light/Dark appearance mode toggle with a single thumbnail per image.
 
 Author: Rafalus
@@ -218,7 +218,7 @@ def main() -> None:
         status_var.set(f"Removed row_id={row_id} — Checked: {count} image(s)")
 
     def _on_double_click(row_id: int, col: int) -> None:
-        """Show the permanent row ID and column index when a read-only cell is double-clicked."""
+        """Show the internal row ID and column index when a read-only cell is double-clicked."""
         record = table.get_row_by_id(row_id)
         status_var.set(f"Double-clicked row_id={row_id}, col={col} ({record[1]})")
 
@@ -410,7 +410,7 @@ def main() -> None:
             "Shutter Speed": ("#1b7a37", "#2ecc71"),  # Forest green (light) / emerald (dark)
         },
         column_widths={
-            "default": "auto",
+            "default": "fill",
             "Photo": 160,
             "Category": 110,
             "Status": 110,
@@ -426,7 +426,7 @@ def main() -> None:
         image_expand_button=True,
         image_remove_button=True,
         alternate_row_color=("gray92", "gray16"),
-        justify={
+        cell_alignment={
             "default": "left",
             "Category": "center",
             "Status": "center",
@@ -436,7 +436,7 @@ def main() -> None:
         header_alignment="center",
         # Controls which columns can be edited by double-clicking a cell (all others are read-only)
         editable={"Category": True, "Camera": True, "Lens Model": True, "Notes": True},
-        command=_update_preview,
+        on_select=_update_preview,
         on_image_check=_on_image_check,
         on_image_expand=_on_expand_image,
         on_image_remove=_on_remove_image,

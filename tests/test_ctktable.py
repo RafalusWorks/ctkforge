@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import tkinter as tk
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -139,7 +141,7 @@ def run_table_test_suite(table: CTkTable, root: ctk.CTk) -> None:
     step()
     print("[9/25] In-Place Cell Editing Cancellation: PASSED", flush=True)
 
-    # 10. Locked / Non-Editable Column and Baseline Preservation
+    # 10. Locked / Non-Editable Column and Replace Semantics
     # Baseline is True, column 0 locked:
     table.configure(editable={"default": True, 0: False})
     table._start_editing(0, 0)
@@ -148,28 +150,57 @@ def run_table_test_suite(table: CTkTable, root: ctk.CTk) -> None:
     assert table.is_editing, "Editing column 1 should be allowed"
     table._cancel_edit()
 
-    # Later reconfigure without 'default': baseline (True) must survive
-    table.configure(editable={1: False})
+    # Later reconfigure without 'default': scoped dicts replace rules (baseline resets to False)
+    table.configure(editable={1: True})
     table._start_editing(0, 1)
-    assert not table.is_editing, "Editing column 1 should now be blocked"
-    table._start_editing(0, 2)
-    assert table.is_editing, "Editing column 2 should still be allowed under preserved True default"
+    assert table.is_editing, "Editing column 1 should be allowed by explicit rule"
     table._cancel_edit()
+    table._start_editing(0, 2)
+    assert not table.is_editing, "Editing column 2 should reset to False when 'default' is omitted"
 
     table.configure(editable=True)
 
-    # Header sortable dict and baseline preservation:
+    # Header sortable dict and replace semantics:
     # Baseline is True, column 0 not sortable:
     table.configure(header_sortable={0: False})
     assert not table._header_controller.is_column_sortable(0), "Column 0 should not be sortable"
     assert table._header_controller.is_column_sortable(1), "Column 1 should be sortable under True default"
 
-    # Reconfigure without 'default': baseline (True) must survive
+    # Reconfigure without 'default': previous overrides are replaced (col 0 resets to True)
     table.configure(header_sortable={2: False})
     assert not table._header_controller.is_column_sortable(2), "Column 2 should not be sortable"
-    assert table._header_controller.is_column_sortable(1), "Column 1 should still be sortable"
+    assert table._header_controller.is_column_sortable(0), "Column 0 should reset to True after dict replace"
+    assert table._header_controller.is_column_sortable(1), "Column 1 should be sortable"
 
     table.configure(header_sortable=True)
+
+    # Verify cget("on_cell_edit") tracks configure(on_cell_edit=...) updates
+    def _dummy_edit(_r: int, _c: int, _old: Any, _new: Any) -> None:
+        return None
+
+    table.configure(on_cell_edit=_dummy_edit)
+    assert table.cget("on_cell_edit") is _dummy_edit
+    table.configure(on_cell_edit=None)
+    assert table.cget("on_cell_edit") is None
+
+    # Verify column_types dict replaces previous overrides
+    table.configure(column_types={0: "image"})
+    assert table._is_image_column(0)
+    table.configure(column_types={1: "image"})
+    assert not table._is_image_column(0)
+    assert table._is_image_column(1)
+    table.configure(column_types="text")
+
+    # Verify sort_key="iso_date" compares ISO strings
+    date_table = CTkTable(
+        root,
+        headers=["Date"],
+        values=[["2026-10-23"], ["2025-12-01"], ["2026-03-15"]],
+        sort_key={"Date": "iso_date"},
+    )
+    date_table.sort_by(0, ascending=True)
+    assert [r[0] for r in date_table.get()] == ["2025-12-01", "2026-03-15", "2026-10-23"]
+    date_table.destroy()
     step()
     print("[10/25] Locked / Non-Editable Column and Header Sortable Rules: PASSED", flush=True)
 
@@ -255,12 +286,12 @@ def run_table_test_suite(table: CTkTable, root: ctk.CTk) -> None:
     assert table.get_display_row([2, 6]) == [0, 1], "List of row_ids should translate to display indexes"
     assert table.get_row_by_id(2)[1] == "Charlie Day", "get_row_by_id should return row data"
 
-    # Test freeze_sort
-    table.freeze_sort()
+    # Test commit_sort
+    table.commit_sort()
     step()
-    assert table.get_sort_state() == (None, True), "freeze_sort should clear active sort state"
-    assert table.get_row_id(0) == 2, "Lowest salary should STILL map to row_id 2 after freeze_sort"
-    assert table.get_display_row(2) == 0, "Row ID 2 should STILL map to display row 0 after freeze_sort"
+    assert table.get_sort_state() == (None, True), "commit_sort should clear active sort state"
+    assert table.get_row_id(0) == 2, "Lowest salary should STILL map to row_id 2 after commit_sort"
+    assert table.get_display_row(2) == 0, "Row ID 2 should STILL map to display row 0 after commit_sort"
 
     # Verify inserted row receives unique row_id
     new_disp = table.insert_row(values=[777, "New Employee", "Tech", 80000, "Active"])
@@ -290,22 +321,26 @@ def run_table_test_suite(table: CTkTable, root: ctk.CTk) -> None:
     assert isinstance(table._layout_mgr.column_widths, dict), "Column widths should be populated as a dict"
     print("[19/25] Batched Auto-Fit Columns: PASSED", flush=True)
 
-    # 20. Justify, Header Alignments, and Sort Key (Dict with default key)
+    # 20. Cell Alignment, Header Alignments, and Sort Key (Dict with default key)
     table.configure(
-        justify={"default": "left", 0: "center", 3: "right"},
+        cell_alignment={"default": "left", 0: "center", 3: "right"},
         header_alignment="center",
         sort_key={"default": "str", 0: "int", 3: "int"},
     )
     step()
-    assert table.cget("justify") == {"default": "left", 0: "center", 3: "right"}
+    assert table.cget("cell_alignment") == {"default": "left", 0: "center", 3: "right"}
     assert table.cget("header_alignment") == "center"
     assert table.cget("sort_key") == {"default": "str", 0: "int", 3: "int"}
 
-    # Custom callable sort key (sort by Name length)
+    # Custom callable sort key replaces previous dict rules
     table.configure(sort_key={1: lambda s: len(str(s))})
+    assert 0 not in table.cget("sort_key")
+    assert 3 not in table.cget("sort_key")
     table.sort_by(1, ascending=True)
     step()
     assert len(table.get_cell(0, 1)) <= len(table.get_cell(7, 1))
+    table.configure(sort_key=None)
+    assert table.cget("sort_key") == {"default": "str"}
     table.configure(sort_key={"default": "str", 0: "int", 3: "int"})
     table.clear_sort()
 
@@ -316,7 +351,7 @@ def run_table_test_suite(table: CTkTable, root: ctk.CTk) -> None:
     h_norm = table._style.get_header_alignments()
     assert h_norm[0] == "center"
     assert h_norm[3] == "center"
-    print("[20/25] Justify and Header Alignments: PASSED", flush=True)
+    print("[20/25] Cell Alignment and Header Alignments: PASSED", flush=True)
 
     # 21. Unified Text Colors (with 'default' key and override)
     table.configure(
@@ -563,7 +598,7 @@ def test_column_widths_flex_and_auto() -> None:
     assert col_w == [scale(table, 120), scale(table, 120), scale(table, 120)]
 
     # 2. Uniform auto: all columns evenly split available canvas width (600 / 3 = 200)
-    table.configure(column_widths="auto")
+    table.configure(column_widths="fill")
     col_w, _ = table._layout_mgr.calculate_geometry(600)
     assert col_w == [200, 200, 200]
 
@@ -572,16 +607,16 @@ def test_column_widths_flex_and_auto() -> None:
     col_w, _ = table._layout_mgr.calculate_geometry(600)
     assert col_w == [200, 200, 200]
 
-    # 4. Dict with "default": "auto", fixed col 0 (100) and fixed col 2 (150).
+    # 4. Dict with "default": "fill", fixed col 0 (100) and fixed col 2 (150).
     # Col 1 is auto, taking the remaining slack: 600 - scale(100) - scale(150)
-    table.configure(column_widths={"default": "auto", 0: 100, 2: 150})
+    table.configure(column_widths={"default": "fill", 0: 100, 2: 150})
     col_w, _ = table._layout_mgr.calculate_geometry(600)
     expected_w0 = scale(table, 100)
     expected_w2 = scale(table, 150)
     expected_w1 = 600 - expected_w0 - expected_w2
     assert col_w == [expected_w0, expected_w1, expected_w2]
 
-    # 5. Dict where "default" is omitted: defaults to "auto"
+    # 5. Dict where "default" is omitted: defaults to "fill"
     table.configure(column_widths={0: 100, 2: 150})
     col_w, _ = table._layout_mgr.calculate_geometry(600)
     assert col_w == [expected_w0, expected_w1, expected_w2]
@@ -589,7 +624,7 @@ def test_column_widths_flex_and_auto() -> None:
     # 6. Multiple auto columns distribute slack equally
     # Col 0 is fixed (100). Remaining slack is 600 - expected_w0.
     # Col 1 and Col 2 split slack evenly.
-    table.configure(column_widths={"default": "auto", 0: 100})
+    table.configure(column_widths={"default": "fill", 0: 100})
     col_w, _ = table._layout_mgr.calculate_geometry(600)
     slack = 600 - expected_w0
     assert col_w[0] == expected_w0
@@ -597,21 +632,21 @@ def test_column_widths_flex_and_auto() -> None:
     assert abs(col_w[1] - col_w[2]) <= 1
 
     # 7. Fixed width below MIN_COLUMN_WIDTH (40px) clamps to min_col_w
-    table.configure(column_widths={"default": "auto", 0: 15, 1: 180, 2: 170})
+    table.configure(column_widths={"default": "fill", 0: 15, 1: 180, 2: 170})
     col_w, _ = table._layout_mgr.calculate_geometry(600)
     assert col_w[0] == min_w
     assert col_w[1] == scale(table, 180)
     assert col_w[2] == scale(table, 170)
 
     # 8. Viewport narrower than fixed widths clamps auto columns to min_col_w
-    table.configure(column_widths={"default": "auto", 0: 200, 2: 200})
+    table.configure(column_widths={"default": "fill", 0: 200, 2: 200})
     col_w, _ = table._layout_mgr.calculate_geometry(300)
     assert col_w[0] == scale(table, 200)
     assert col_w[1] == min_w
     assert col_w[2] == scale(table, 200)
 
-    # 9. Resizing any column when "auto" is active freezes all columns (Behavior A: no squishing)
-    table.configure(column_widths={"default": "auto"})
+    # 9. Resizing any column when "fill" is active freezes all columns (Behavior A: no squishing)
+    table.configure(column_widths={"default": "fill"})
     root.update()
     canvas_w = table._layout_mgr._get_canvas_width()
     col_w_before, _ = table._layout_mgr.calculate_geometry(canvas_w)
@@ -742,12 +777,12 @@ def test_dictionary_and_partial_headers() -> None:
 
 
 def test_copy_selection_asymmetric_column_and_row_lengths() -> None:
-    """Verify clipboard export with both surplus and missing row values."""
+    """Verify clipboard export hides surplus/hidden columns and pads short rows to visible columns."""
     root = ctk.CTk()
     root.geometry("500x350+9999+9999")
 
     # Table with 3 headers:
-    # Row 0 has 5 values (2 surplus hidden values: "Hidden1", "Hidden2")
+    # Row 0 has 5 values (2 surplus values outside headers: "Hidden1", "Hidden2")
     # Row 1 has 2 values (1 missing value for column 2)
     table = CTkTable(
         root,
@@ -762,10 +797,10 @@ def test_copy_selection_asymmetric_column_and_row_lengths() -> None:
     table.pack()
     root.update()
 
-    # --- Scenario A: Surplus values (5 values in 3 columns) ---
-    # 1. Row mode exports all 5 values
+    # --- Scenario A: Surplus values (5 values in 3 visible columns) ---
+    # 1. Row mode exports only visible columns, dropping trailing surplus fields
     table.select_row(0)
-    assert table.copy_selection() == "101\tAlice\tActive\tHidden1\tHidden2"
+    assert table.copy_selection() == "101\tAlice\tActive"
 
     # 2. Cell mode exports only visible selected cells (3 values)
     table.configure(selection_target="cell")
@@ -775,12 +810,12 @@ def test_copy_selection_asymmetric_column_and_row_lengths() -> None:
     table.select_cell(0, 2)
     assert table.copy_selection() == "101\tAlice\tActive"
 
-    # --- Scenario B: Missing values (2 values in 3 columns) ---
-    # 3. Row mode exports only the 2 existing values
+    # --- Scenario B: Missing values (2 values in 3 visible columns) ---
+    # 3. Row mode pads missing visible columns with empty string (matches cell mode and keeps TSV aligned)
     table.configure(selection_target="row")
     table.clear_selection(notify=False)
     table.select_row(1)
-    assert table.copy_selection() == "102\tBob"
+    assert table.copy_selection() == "102\tBob\t"
 
     # 4. Cell mode exports 3 slots, with missing column 2 as empty string
     table.configure(selection_target="cell")
@@ -789,6 +824,103 @@ def test_copy_selection_asymmetric_column_and_row_lengths() -> None:
     table.select_cell(1, 1)
     table.select_cell(1, 2)
     assert table.copy_selection() == "102\tBob\t"
+
+    # 5. Missing visible cells are not passed through formatters
+    table.configure(selection_target="row", formatters={2: lambda v: f"[{v}]"})
+    table.clear_selection(notify=False)
+    table.select_row(0)
+    table.select_row(1)
+    assert table.copy_selection() == "101\tAlice\t[Active]\n102\tBob\t"
+
+    # --- Scenario C: Hidden columns via show_columns ---
+    table.configure(show_columns={"Col 1": False}, formatters=None)
+    assert table.copy_selection() == "101\tActive\n102\t"
+
+    # Cell mode and focused-cell fallback also ignore hidden columns
+    table.configure(selection_target="cell")
+    table.clear_selection(notify=False)
+    table.select_cell(0, 0)
+    table.select_cell(0, 1)  # hidden
+    table.select_cell(0, 2)
+    assert table.copy_selection() == "101\tActive"
+
+    table.clear_selection(notify=False)
+    table._selection_manager.focused_row = 0
+    table._selection_manager.focused_col = 1  # hidden
+    assert table.copy_selection() == ""
+
+    # All columns hidden exports empty string
+    table.configure(selection_target="row", show_columns=False)
+    table.select_row(0)
+    assert table.copy_selection() == ""
+
+    table.destroy()
+    root.destroy()
+
+
+def test_cross_mode_selection_inspection() -> None:
+    """Verify get_selected_rows() and get_selected_cells() work in both target modes."""
+    root = ctk.CTk()
+    root.geometry("600x400+9999+9999")
+
+    table = CTkTable(
+        root,
+        headers=["ID", "Name", "Secret", "Status"],
+        values=[
+            [1, "Alice", "S1", "Active"],
+            [2, "Bob", "S2", "Idle"],
+            [3, "Cara", "S3", "Active"],
+        ],
+        show_columns={"Secret": False},
+        selection_mode="multiple",
+        selection_target="row",
+    )
+    table.pack()
+    root.update()
+
+    # Row mode: get_selected_cells() expands selected rows to visible columns only
+    table.select_row(0)
+    table.select_row(2)
+    assert table.get_selected_rows() == [0, 2]
+    assert table.get_selected_cells() == [
+        (0, 0),
+        (0, 1),
+        (0, 3),
+        (2, 0),
+        (2, 1),
+        (2, 3),
+    ]
+
+    # When all columns are hidden, selected rows remain reported while visible cells list is empty
+    table.configure(show_columns=False)
+    assert table.get_selected_rows() == [0, 2]
+    assert table.get_selected_cells() == []
+
+    # Cell mode: get_selected_rows() returns unique sorted row indexes from selected cells
+    table.configure(show_columns={"Secret": False}, selection_target="cell")
+    assert table.get_selected_rows() == []
+    assert table.get_selected_cells() == []
+
+    table.select_cell(2, 1)
+    table.select_cell(0, 3)
+    table.select_cell(2, 3)
+    assert table.get_selected_cells() == [(0, 3), (2, 1), (2, 3)]
+    assert table.get_selected_rows() == [0, 2]
+
+    # on_select payload still matches the active selection_target
+    payloads: list[object] = []
+    table.configure(on_select=payloads.append)
+    table.select_cell(1, 0)
+    assert payloads[-1] == [(0, 3), (1, 0), (2, 1), (2, 3)]
+
+    table.configure(selection_target="row")
+    table.select_row(1)
+    assert payloads[-1] == [1]
+
+    # Empty selection returns [] in both modes
+    table.clear_selection()
+    assert table.get_selected_rows() == []
+    assert table.get_selected_cells() == []
 
     table.destroy()
     root.destroy()
@@ -824,8 +956,12 @@ def test_show_columns_visibility_and_interaction() -> None:
     cell = table._get_cell_at(x_pos, 10)
     assert cell == (0, 4)
 
-    # 3. Dynamic toggle via configure: hide Name (1) and show Salary (3)
+    # 3. Dynamic toggle via configure replaces rules ("Department" resets to True)
     table.configure(show_columns={"Name": False, "Salary": True})
+    root.update()
+    assert table._layout_mgr.get_visible_columns() == [0, 2, 3, 4]
+    # Explicit full dict hides both Department (2) and Name (1)
+    table.configure(show_columns={"Department": False, "Name": False, "Salary": True})
     root.update()
     assert table._layout_mgr.get_visible_columns() == [0, 3, 4]
 
@@ -858,10 +994,10 @@ def test_named_header_keys_scoped_attributes() -> None:
             [101, "Alice", "Engineering", 120000, "Active"],
             [102, "Bob", "Sales", 80000, "Active"],
         ],
-        column_widths={"default": "auto", "ID": 70, "Salary": 140},
+        column_widths={"default": "fill", "ID": 70, "Salary": 140},
         editable={"default": False, "Name": True},
         header_sortable={"default": True, "Status": False},
-        justify={"default": "left", "ID": "center", "Salary": "right"},
+        cell_alignment={"default": "left", "ID": "center", "Salary": "right"},
         text_color={"Salary": "#2ecc71"},
         font={"Name": "bold"},
         sort_key={"ID": "int", "Salary": "int"},
@@ -875,7 +1011,7 @@ def test_named_header_keys_scoped_attributes() -> None:
 
     # Verify column_widths resolved "ID" -> 0 (70) and "Salary" -> 3 (140)
     default_w, norm_w = table._style.normalize_scoped_dict(table.cget("column_widths"))
-    assert default_w == "auto"
+    assert default_w == "fill"
     assert norm_w[0] == 70
     assert norm_w[3] == 140
 
@@ -888,7 +1024,7 @@ def test_named_header_keys_scoped_attributes() -> None:
     assert table._header_controller.is_column_sortable(0) is True
     assert table._header_controller.is_column_sortable(4) is False
 
-    # Verify justify resolved "ID" -> 0, "Salary" -> 3
+    # Verify cell_alignment resolved "ID" -> 0, "Salary" -> 3
     alignments = table._style.get_column_alignments()
     assert alignments[0] == "center"
     assert alignments[3] == "right"
@@ -979,9 +1115,10 @@ def test_keyboard_navigation_and_shortcuts() -> None:
     press("<Escape>")
     assert not selection.selected_cells
 
-    # Ctrl+A selects everything
+    # Ctrl+A selects all visible cells (hidden Department column 2 is skipped)
     press("<Control-a>")
-    assert len(selection.selected_cells) == 100 * 4
+    assert len(selection.selected_cells) == 100 * 3
+    assert all(col != 2 for _, col in selection.selected_cells)
 
     table.destroy()
     root.destroy()
@@ -1158,7 +1295,7 @@ def test_style_reconfigure_theme_defaults_and_appearance_mode() -> None:
         assert table._style.column_fonts == {}
 
         # Alignment settings can be replaced and read back, and header_fg_color is readable too
-        table.configure(justify={"default": "left", "ID": "right"}, header_alignment="center")
+        table.configure(cell_alignment={"default": "left", "ID": "right"}, header_alignment="center")
         assert table._style.get_column_alignments() == {0: "right", 1: "left", 2: "left"}
         assert table._style.get_header_alignments() == {0: "center", 1: "center", 2: "center"}
         assert table.cget("header_fg_color")
@@ -1218,7 +1355,7 @@ def test_individual_cell_text_colors() -> None:
         assert table.get_cell_text_color(2, "Status") is None
 
         # Freeze sort preserves colors
-        table.freeze_sort()
+        table.commit_sort()
         root.update()
         assert table.get_cell_text_color(0, "Status") == ("#c0392b", "#e74c3c")
         assert table.get_cell_text_color(1, "Status") == "#e74c3c"
@@ -1281,12 +1418,12 @@ def test_column_formatters() -> None:
         root.update()
 
         # Visual formatting check
-        assert table.get_formatted_cell(0, "Progress") == "[=====     ]"
-        assert table.get_formatted_cell(0, 1) == "[=====     ]"
-        assert table.get_formatted_cell(1, "Progress") == "[========= ]"
-        assert table.get_formatted_cell(0, "Price") == "$1,200.50"
-        assert table.get_formatted_cell(0, 2) == "$1,200.50"
-        assert table.get_formatted_cell(0, "ID") == "1"
+        assert table.get_displayed_cell(0, "Progress") == "[=====     ]"
+        assert table.get_displayed_cell(0, 1) == "[=====     ]"
+        assert table.get_displayed_cell(1, "Progress") == "[========= ]"
+        assert table.get_displayed_cell(0, "Price") == "$1,200.50"
+        assert table.get_displayed_cell(0, 2) == "$1,200.50"
+        assert table.get_displayed_cell(0, "ID") == "1"
 
         # Raw data remains intact and supports header names or integer indexes
         assert table.get_cell(0, 1) == 50
@@ -1341,7 +1478,7 @@ def test_column_formatters() -> None:
 
         table.set_column_formatter("Progress", _faulty_formatter)
         root.update()
-        assert table.get_formatted_cell(0, "Progress") == "50"
+        assert table.get_displayed_cell(0, "Progress") == "50"
 
         # 5. TSV export exports formatted values
         table.set_column_formatter("Progress", lambda v: f"{v}%")
@@ -1359,17 +1496,17 @@ def test_column_formatters() -> None:
         assert table.get_column_formatter("Price") is not None
         table.set_column_formatter(2, None)
         assert table.get_column_formatter("Price") is None
-        assert table.get_formatted_cell(0, "Price") == "1200.5"
+        assert table.get_displayed_cell(0, "Price") == "1200.5"
 
         table.clear_column_formatters()
         root.update()
-        assert table.get_formatted_cell(0, "Progress") == "50"
+        assert table.get_displayed_cell(0, "Progress") == "50"
         assert table.cget("formatters") is None
 
         # 8. Dynamic configure
         table.configure(formatters={"ID": lambda v: f"#{v:04d}"})
         root.update()
-        assert table.get_formatted_cell(0, "ID") == "#0001"
+        assert table.get_displayed_cell(0, "ID") == "#0001"
 
         print("test_column_formatters: PASSED", flush=True)
     finally:
@@ -1452,7 +1589,7 @@ def test_image_columns_rendering_alignment_and_fallback(tmp_path: Path) -> None:
             [None, "blank"],
         ],
         column_types={"Photo": "image"},
-        column_widths={"Photo": 160, "Notes": "auto"},
+        column_widths={"Photo": 160, "Notes": "fill"},
         row_height=100,
     )
     try:
@@ -1538,14 +1675,14 @@ def test_image_columns_dynamic_labels_and_cache(tmp_path: Path) -> None:
         # Dynamic formatter label switch must not reload thumbnails from disk
         table.set_column_formatter("Photo", lambda p: f"LABEL:{Path(p).stem}")
         root.update()
-        assert table.get_formatted_cell(0, "Photo") == "LABEL:img_0"
+        assert table.get_displayed_cell(0, "Photo") == "LABEL:img_0"
         assert table._thumbnail_cache._load_count == loads_after_initial
 
         # Updating tuple label for the same path also reuses the cached thumbnail
         table.set_column_formatter("Photo", None)
         table.update_cell(0, "Photo", (paths[0], "Renamed"))
         root.update()
-        assert table.get_formatted_cell(0, "Photo") == "Renamed"
+        assert table.get_displayed_cell(0, "Photo") == "Renamed"
         assert table._thumbnail_cache._load_count == loads_after_initial
 
         # Loading a third distinct path evicts the least-recently-used entry
@@ -1626,7 +1763,7 @@ def test_image_columns_widths_resize_lock_and_autofit(tmp_path: Path) -> None:
         assert table._layout_mgr.calculate_geometry(canvas_w)[0][1] == before_photo_w
 
         # Explicit integer width is honored
-        table.configure(column_widths={"default": "auto", "Photo": 180})
+        table.configure(column_widths={"default": "fill", "Photo": 180})
         root.update()
         assert table._layout_mgr.calculate_geometry(canvas_w)[0][1] == scale(table, 180)
     finally:
@@ -1670,7 +1807,7 @@ def test_image_columns_sorting_readonly_double_click_and_clipboard(tmp_path: Pat
         root.update()
 
         # Image columns are never editable even when forced via editable dict
-        table.configure(editable={"Photo": True})
+        table.configure(editable={"default": False, "EditableText": True, "Photo": True})
         assert not table._is_column_editable(0)
         table.start_editing(0, 0)
         assert not table.is_editing
@@ -1716,11 +1853,13 @@ def test_image_columns_sorting_readonly_double_click_and_clipboard(tmp_path: Pat
         table._keyboard_router._on_enter_key(None)
         assert len(double_clicks) == 2
 
-        # Clipboard copies the visible label text for image columns (even when hidden)
-        table.configure(show_columns={"Photo": False})
-        root.update()
+        # Clipboard copies visible label text for image columns, and excludes hidden columns
         assert table._keyboard_router._is_copyable()
         assert table.copy_selection() == "Label A\tRO 0\tED 0"
+
+        table.configure(show_columns={"Photo": False})
+        root.update()
+        assert table.copy_selection() == "RO 0\tED 0"
 
         # Switching back to text restores raw value export
         table.configure(column_types="text", show_columns=True)
@@ -1770,10 +1909,10 @@ def test_image_checkboxes_hit_testing_and_state(tmp_path: Path) -> None:
             [None, "blank"],
         ],
         column_types={"Photo": "image"},
-        column_widths={"Photo": 160, "Notes": "auto"},
+        column_widths={"Photo": 160, "Notes": "fill"},
         row_height=120,
         image_checkboxes=False,
-        command=lambda items: select_events.append(items),
+        on_select=lambda items: select_events.append(items),
         on_image_check=lambda row_id, col, checked: check_events.append((row_id, col, checked)),
         on_cell_double_click=lambda row_id, col: dbl_events.append((row_id, col)),
     )
@@ -1905,12 +2044,12 @@ def test_image_action_icons_hit_testing_and_callbacks(tmp_path: Path) -> None:
             [None, "blank"],
         ],
         column_types={"Photo": "image"},
-        column_widths={"Photo": 160, "Notes": "auto"},
+        column_widths={"Photo": 160, "Notes": "fill"},
         row_height=120,
         image_checkboxes=False,
         image_expand_button=False,
         image_remove_button=False,
-        command=lambda items: select_events.append(items),
+        on_select=lambda items: select_events.append(items),
         on_image_check=lambda row_id, col, checked: check_events.append((row_id, col, checked)),
         on_image_expand=lambda row_id, col: expand_events.append((row_id, col)),
         on_image_remove=lambda row_id, col: remove_events.append((row_id, col)),
@@ -2010,6 +2149,79 @@ def test_image_action_icons_hit_testing_and_callbacks(tmp_path: Path) -> None:
         root.destroy()
 
 
+def test_ctrl_c_shortcut_and_clipboard() -> None:
+    """Verify Ctrl+C respects copyable, hidden columns, surplus fields, and off-screen rows."""
+    root = ctk.CTk()
+    root.geometry("600x260+9999+9999")
+
+    previous_clip: str | None = None
+    with suppress(tk.TclError):
+        previous_clip = root.clipboard_get()
+
+    values = [[i, f"User {i}", f"Secret {i}", "Active", f"Extra {i}"] for i in range(40)]
+    table = CTkTable(
+        root,
+        headers=["ID", "Name", "Secret", "Status"],
+        values=values,
+        show_columns={"Secret": False},
+        selection_mode="multiple",
+        selection_target="row",
+        copyable=False,
+    )
+
+    def press(key: str) -> None:
+        table._table_canvas.event_generate(key)
+        root.update()
+
+    try:
+        table.pack(fill="both", expand=True)
+        root.update()
+        table._table_canvas.focus_force()
+        root.update()
+
+        # 1. copyable=False blocks Ctrl+C and leaves clipboard unchanged
+        root.clipboard_clear()
+        root.clipboard_append("SENTINEL")
+        root.update()
+        table.select_row(0)
+        press("<Control-c>")
+        assert root.clipboard_get() == "SENTINEL"
+
+        # 2. Row mode with copyable=True exports visible columns only, including scrolled-off rows
+        table.configure(copyable=True)
+        table.select_row(39)
+        press("<Control-c>")
+        assert root.clipboard_get() == "0\tUser 0\tActive\n39\tUser 39\tActive"
+
+        # 3. Cell mode Ctrl+A followed by Ctrl+C exports visible cells only (no hidden column leak)
+        table.configure(selection_target="cell")
+        press("<Control-a>")
+        press("<Control-c>")
+        lines = root.clipboard_get().splitlines()
+        assert len(lines) == 40
+        assert lines[0] == "0\tUser 0\tActive"
+        assert lines[39] == "39\tUser 39\tActive"
+        assert "Secret" not in "\n".join(lines)
+        assert "Extra" not in "\n".join(lines)
+
+        # 4. All columns hidden leaves previous clipboard contents untouched
+        root.clipboard_clear()
+        root.clipboard_append("KEEP_ME")
+        root.update()
+        table.configure(selection_target="row", show_columns=False)
+        table.select_row(0)
+        press("<Control-c>")
+        assert root.clipboard_get() == "KEEP_ME"
+    finally:
+        with suppress(tk.TclError):
+            root.clipboard_clear()
+            if previous_clip is not None:
+                root.clipboard_append(previous_clip)
+            root.update()
+        table.destroy()
+        root.destroy()
+
+
 if __name__ == "__main__":
     run_headless_tests()
     test_theme_color_pair_not_unpacked_as_columns()
@@ -2018,6 +2230,8 @@ if __name__ == "__main__":
     test_show_headers_visibility()
     test_dictionary_and_partial_headers()
     test_copy_selection_asymmetric_column_and_row_lengths()
+    test_cross_mode_selection_inspection()
+    test_ctrl_c_shortcut_and_clipboard()
     test_show_columns_visibility_and_interaction()
     test_named_header_keys_scoped_attributes()
     test_keyboard_navigation_and_shortcuts()

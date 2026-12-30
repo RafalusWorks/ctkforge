@@ -13,17 +13,20 @@ __all__ = ["CTkSpinbox"]
 
 DEFAULT_WIDTH: Final[int] = 70
 DEFAULT_HEIGHT: Final[int] = 28
-DEFAULT_START_VALUE: Final[int] = 0
+DEFAULT_VALUE: Final[int] = 0
 DEFAULT_MIN_VALUE: Final[int] = 0
 DEFAULT_MAX_VALUE: Final[int] = 100
 DEFAULT_STEP: Final[int] = 5
 DEFAULT_FONT_SIZE: Final[int] = 13
 
+_VALID_STATES: Final[frozenset[str]] = frozenset({"normal", "disabled"})
+_VALID_ALIGNMENTS: Final[frozenset[str]] = frozenset({"left", "center", "right"})
+
 
 class CTkSpinbox(ctk.CTkFrame):
-    """Spinbox widget modeled after the classic vertical-arrow layout.
+    """Integer spinbox widget modeled after the classic vertical-arrow layout.
 
-    Provides a numeric entry field paired with stacked up/down micro-buttons,
+    Provides an integer entry field paired with stacked up/down micro-buttons,
     matching CustomTkinter geometry mechanics, corner radius, and theme tokens.
     """
 
@@ -32,7 +35,7 @@ class CTkSpinbox(ctk.CTkFrame):
         master: Any,
         width: int = DEFAULT_WIDTH,
         height: int = DEFAULT_HEIGHT,
-        start_value: int = DEFAULT_START_VALUE,
+        value: int = DEFAULT_VALUE,
         min_value: int = DEFAULT_MIN_VALUE,
         max_value: int = DEFAULT_MAX_VALUE,
         step: int = DEFAULT_STEP,
@@ -45,10 +48,14 @@ class CTkSpinbox(ctk.CTkFrame):
         button_color: str | tuple[str, str] | None = None,
         button_hover_color: str | tuple[str, str] | None = None,
         state: str = "normal",
-        justify: str = "center",
-        command: Callable[[int], None] | None = None,
+        text_alignment: str = "center",
+        on_change: Callable[[int], None] | None = None,
         **kwargs: Any,
     ) -> None:
+        self._validate_bounds(min_value, max_value)
+        validated_state = self._validate_state(state)
+        validated_alignment = self._validate_alignment(text_alignment)
+
         theme = ctk.ThemeManager.theme
         resolved_corner_radius = theme["CTkEntry"]["corner_radius"] if corner_radius is None else corner_radius
         resolved_border_width = theme["CTkEntry"]["border_width"] if border_width is None else border_width
@@ -66,13 +73,13 @@ class CTkSpinbox(ctk.CTkFrame):
             **kwargs,
         )
 
-        self._min_value = min_value
-        self._max_value = max_value
-        self._step = max(1, step)
-        self._state = state
-        self._justify = justify
-        self.command = command
-        self._value = max(min_value, min(max_value, start_value))
+        self._min_value = int(min_value)
+        self._max_value = int(max_value)
+        self._step = max(1, int(step))
+        self._state = validated_state
+        self._text_alignment = validated_alignment
+        self.on_change = on_change
+        self._value = max(self._min_value, min(self._max_value, int(value)))
 
         # Typography and colors
         self._font = font if font is not None else ctk.CTkFont(size=DEFAULT_FONT_SIZE)
@@ -94,7 +101,7 @@ class CTkSpinbox(ctk.CTkFrame):
             width=1,
             border_width=0,
             fg_color="transparent",
-            justify=self._justify,
+            justify=self._text_alignment,
             font=self._font,
             text_color=self._text_color,
         )
@@ -182,9 +189,31 @@ class CTkSpinbox(ctk.CTkFrame):
         self._up_button.configure(width=btn_w, height=btn_h, font=btn_font)
         self._down_button.configure(width=btn_w, height=btn_h, font=btn_font)
 
+    @staticmethod
+    def _validate_bounds(min_value: int, max_value: int) -> None:
+        """Raise ValueError when min_value exceeds max_value."""
+        if int(min_value) > int(max_value):
+            raise ValueError(f"min_value ({min_value}) must be <= max_value ({max_value})")
+
+    @staticmethod
+    def _validate_state(state: str) -> str:
+        """Validate spinbox interaction state ('normal' or 'disabled')."""
+        normalized = str(state).lower()
+        if normalized not in _VALID_STATES:
+            raise ValueError(f"Invalid state {state!r}; expected 'normal' or 'disabled'")
+        return normalized
+
+    @staticmethod
+    def _validate_alignment(alignment: str) -> str:
+        """Validate entry text alignment ('left', 'center', or 'right')."""
+        normalized = str(alignment).lower()
+        if normalized not in _VALID_ALIGNMENTS:
+            raise ValueError(f"Invalid text_alignment {alignment!r}; expected 'left', 'center', or 'right'")
+        return normalized
+
     def _apply_state(self, new_state: str) -> None:
         """Enable or disable the text box and arrow buttons."""
-        self._state = new_state
+        self._state = self._validate_state(new_state)
         self._entry.configure(state=self._state)
         self._up_button.configure(state=self._state)
         self._down_button.configure(state=self._state)
@@ -225,9 +254,13 @@ class CTkSpinbox(ctk.CTkFrame):
         """Return the current number."""
         return self._value
 
-    def set(self, value: int) -> None:
-        """Set the number, keeping it within the minimum and maximum limits."""
-        self._value = max(self._min_value, min(self._max_value, value))
+    def set(self, value: int, notify: bool = True) -> None:
+        """Set the integer value, clamped to [min_value, max_value].
+
+        Fires on_change only when notify is True and the clamped value actually changes.
+        """
+        old_value = self._value
+        self._value = max(self._min_value, min(self._max_value, int(value)))
         current_state = self._entry.cget("state")
         if current_state != "normal":
             self._entry.configure(state="normal")
@@ -235,25 +268,27 @@ class CTkSpinbox(ctk.CTkFrame):
         self._entry.insert(0, str(self._value))
         if current_state != "normal":
             self._entry.configure(state=current_state)
-        if self.command:
-            self.command(self._value)
+        if notify and self._value != old_value and self.on_change is not None:
+            self.on_change(self._value)
 
     @override
     def cget(self, attribute_name: str) -> Any:
         """Read a configuration option from the spinbox."""
         match attribute_name:
+            case "value":
+                return self._value
             case "min_value":
                 return self._min_value
             case "max_value":
                 return self._max_value
             case "step":
                 return self._step
-            case "command":
-                return self.command
+            case "on_change":
+                return self.on_change
             case "state":
                 return self._state
-            case "justify":
-                return self._justify
+            case "text_alignment":
+                return self._text_alignment
             case "font":
                 return self._font
             case "text_color":
@@ -268,26 +303,30 @@ class CTkSpinbox(ctk.CTkFrame):
     @override
     def configure(self, require_redraw: bool = False, **kwargs: Any) -> None:
         """Update spinbox settings and refresh child widgets."""
-        if "min_value" in kwargs:
-            self._min_value = int(kwargs.pop("min_value"))
-            self.set(self._value)
+        if "min_value" in kwargs or "max_value" in kwargs:
+            new_min = int(kwargs.pop("min_value")) if "min_value" in kwargs else self._min_value
+            new_max = int(kwargs.pop("max_value")) if "max_value" in kwargs else self._max_value
+            self._validate_bounds(new_min, new_max)
+            self._min_value = new_min
+            self._max_value = new_max
+            if "value" not in kwargs:
+                self.set(self._value)
 
-        if "max_value" in kwargs:
-            self._max_value = int(kwargs.pop("max_value"))
-            self.set(self._value)
+        if "value" in kwargs:
+            self.set(int(kwargs.pop("value")))
 
         if "step" in kwargs:
             self._step = max(1, int(kwargs.pop("step")))
 
-        if "command" in kwargs:
-            self.command = kwargs.pop("command")
+        if "on_change" in kwargs:
+            self.on_change = kwargs.pop("on_change")
 
         if "state" in kwargs:
             self._apply_state(str(kwargs.pop("state")))
 
-        if "justify" in kwargs:
-            self._justify = str(kwargs.pop("justify"))
-            self._entry.configure(justify=self._justify)
+        if "text_alignment" in kwargs:
+            self._text_alignment = self._validate_alignment(str(kwargs.pop("text_alignment")))
+            self._entry.configure(justify=self._text_alignment)
 
         if "font" in kwargs:
             self._font = kwargs.pop("font")

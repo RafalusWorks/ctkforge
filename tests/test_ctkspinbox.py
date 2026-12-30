@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import customtkinter as ctk
+import pytest
 
 from ctkforge import CTkSpinbox
 
@@ -23,9 +24,9 @@ def run_spinbox_test_suite(
             max_value=100,
             step=5,
             state="normal",
-            command=None,
+            on_change=None,
             height=28,
-            justify="center",
+            text_alignment="center",
         )
         spinbox.set(25)
         root.update()
@@ -85,7 +86,7 @@ def run_spinbox_test_suite(
     assert spinbox.get() == 0, f"[5/16 Failed] Lower saturation failed: {spinbox.get()}"
     print("[5/16] Boundary Saturation on Stepping: PASSED")
 
-    # 6. Command Callback Notification
+    # 6. on_change Callback Notification (fires only when value actually changes)
     step()
     callback_log: list[int] = []
 
@@ -93,15 +94,25 @@ def run_spinbox_test_suite(
         """Record value received by callback."""
         callback_log.append(val)
 
-    spinbox.configure(command=on_change)
+    spinbox.configure(on_change=on_change)
     spinbox.set(50)
+    spinbox.set(50)  # Unchanged value must not fire
+    spinbox.set(60, notify=False)  # Suppressed notify must not fire
     assert callback_log == [50], f"[6/16 Failed] Callback log is {callback_log}"
     spinbox._increment()
-    assert callback_log == [50, 55], f"[6/16 Failed] Callback log is {callback_log}"
+    assert callback_log == [50, 65], f"[6/16 Failed] Callback log is {callback_log}"
     spinbox._decrement()
-    assert callback_log == [50, 55, 50], f"[6/16 Failed] Callback log is {callback_log}"
-    spinbox.configure(command=None)
-    print("[6/16] Command Callback Notification: PASSED")
+    assert callback_log == [50, 65, 60], f"[6/16 Failed] Callback log is {callback_log}"
+    # No-op clamp, invalid input revert, and unchanged min_value must stay silent
+    spinbox.set(100)
+    spinbox._increment()
+    spinbox.entry.delete(0, "end")
+    spinbox.entry.insert(0, "abc")
+    spinbox._on_entry_changed()
+    spinbox.configure(min_value=0)
+    assert callback_log == [50, 65, 60, 100], f"[6/16 Failed] Unexpected no-op callbacks: {callback_log}"
+    spinbox.configure(on_change=None)
+    print("[6/16] on_change Callback Notification: PASSED")
 
     # 7. Text Entry Typing & <Return> Commit
     step()
@@ -144,10 +155,19 @@ def run_spinbox_test_suite(
     step()
     spinbox.set(50)
     spinbox.configure(min_value=10, max_value=40, step=2)
+    assert spinbox.cget("value") == 40, f"[10/16 Failed] cget value failed: {spinbox.cget('value')}"
     assert spinbox.cget("min_value") == 10, f"[10/16 Failed] cget min_value failed: {spinbox.cget('min_value')}"
     assert spinbox.cget("max_value") == 40, f"[10/16 Failed] cget max_value failed: {spinbox.cget('max_value')}"
     assert spinbox.cget("step") == 2, f"[10/16 Failed] cget step failed: {spinbox.cget('step')}"
     assert spinbox.get() == 40, f"[10/16 Failed] Auto-clamp on boundary change failed: {spinbox.get()}"
+    spinbox.configure(value=22)
+    assert spinbox.get() == 22
+    with pytest.raises(ValueError, match="min_value"):
+        spinbox.configure(min_value=50, max_value=10)
+    with pytest.raises(ValueError, match="Invalid state"):
+        spinbox.configure(state="readonly")
+    with pytest.raises(ValueError, match="Invalid text_alignment"):
+        spinbox.configure(text_alignment="middle")
     spinbox.configure(min_value=0, max_value=100, step=5)
     print("[10/16] Dynamic .configure() and .cget(): PASSED")
 
@@ -232,7 +252,7 @@ def run_headless_tests() -> None:
     root = ctk.CTk()
     root.geometry("400x300")
 
-    spinbox = CTkSpinbox(root, start_value=25, min_value=0, max_value=100, step=5)
+    spinbox = CTkSpinbox(root, value=25, min_value=0, max_value=100, step=5)
     spinbox.pack(padx=20, pady=20)
     root.update()
 

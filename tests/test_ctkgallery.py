@@ -168,13 +168,13 @@ def test_item_shapes_blank_missing_and_corrupt(root: ctk.CTk, tmp_path: Path) ->
         gallery.pack(fill="both", expand=True)
         root.update()
 
-        assert gallery.get_formatted_label(0) == photos[0].name
-        assert gallery.get_formatted_label(1) == photos[1].name
-        assert gallery.get_formatted_label(2) == "Custom Caption"
-        assert gallery.get_formatted_label(3) == ""
-        assert gallery.get_formatted_label(4) == missing_path.name
-        assert gallery.get_formatted_label(6) == ""
-        assert gallery.get_formatted_label(7) == ""
+        assert gallery.get_displayed_label(0) == photos[0].name
+        assert gallery.get_displayed_label(1) == photos[1].name
+        assert gallery.get_displayed_label(2) == "Custom Caption"
+        assert gallery.get_displayed_label(3) == ""
+        assert gallery.get_displayed_label(4) == missing_path.name
+        assert gallery.get_displayed_label(6) == ""
+        assert gallery.get_displayed_label(7) == ""
 
         # 6 non-blank cards get controls and thumbnails; 2 blank tiles (None, '') do not
         assert len(gallery._canvas.find_withtag("gallery_card")) == 8
@@ -213,7 +213,7 @@ def test_top_strip_controls_callbacks_and_cache(root: ctk.CTk, tmp_path: Path) -
         on_check=lambda item_id, state: checks.append((item_id, state)),
         on_expand=lambda item_id: expands.append(item_id),
         on_remove=lambda item_id: removes.append(item_id),
-        command=lambda sel: selects.append(sel),
+        on_select=lambda sel: selects.append(sel),
         on_double_click=lambda item_id: doubles.append(item_id),
     )
     try:
@@ -252,8 +252,14 @@ def test_top_strip_controls_callbacks_and_cache(root: ctk.CTk, tmp_path: Path) -
 
         cb_rect = get_image_checkbox_rect(card0[0], card0[1], scaled_h_pad, scaled_v_pad, scaled_size)
         cb_pt = ((cb_rect[0] + cb_rect[2]) / 2, (cb_rect[1] + cb_rect[3]) / 2)
-        exp_pt = ((both_rects["expand"][0] + both_rects["expand"][2]) / 2, (both_rects["expand"][1] + both_rects["expand"][3]) / 2)
-        rem_pt = ((both_rects["remove"][0] + both_rects["remove"][2]) / 2, (both_rects["remove"][1] + both_rects["remove"][3]) / 2)
+        exp_pt = (
+            (both_rects["expand"][0] + both_rects["expand"][2]) / 2,
+            (both_rects["expand"][1] + both_rects["expand"][3]) / 2,
+        )
+        rem_pt = (
+            (both_rects["remove"][0] + both_rects["remove"][2]) / 2,
+            (both_rects["remove"][1] + both_rects["remove"][3]) / 2,
+        )
 
         id0 = gallery.get_item_id(0)
         gallery._on_body_click(_Event(*cb_pt))
@@ -296,20 +302,20 @@ def test_crud_item_id_stability_and_checked_state(root: ctk.CTk, tmp_path: Path)
         # Insert before index 1 shifts index 1 -> 2 while keeping ID and check state
         inserted_pos = gallery.insert_item(0, photos[3])
         assert inserted_pos == 0
-        assert gallery.get_display_item(id_of_b) == 2
+        assert gallery.get_item_index(id_of_b) == 2
         assert gallery.get_item_by_id(id_of_b) == photos[1]
         assert gallery.get_checked_items() == [2]
         assert gallery.get_item_id([0, 2]) == [gallery.get_item_id(0), id_of_b]
-        assert gallery.get_display_item([id_of_b]) == [2]
+        assert gallery.get_item_index([id_of_b]) == [2]
 
         # Delete index 0 shifts id_of_b back to index 1
         gallery.delete_items(0)
-        assert gallery.get_display_item(id_of_b) == 1
+        assert gallery.get_item_index(id_of_b) == 1
         assert gallery.get_checked_items() == [1]
 
         # Updating an item to a blank slot keeps its ID but clears its check state
         gallery.update_item(1, None)
-        assert gallery.get_display_item(id_of_b) == 1
+        assert gallery.get_item_index(id_of_b) == 1
         assert gallery.is_item_checked(1) is False
         assert gallery.get_checked_items() == []
 
@@ -335,18 +341,18 @@ def test_formatter_and_thumbnail_cache_behavior(root: ctk.CTk, tmp_path: Path) -
         gallery.pack(fill="both", expand=True)
         root.update()
 
-        assert gallery.get_formatted_label(0) == "Name: photo_00"
+        assert gallery.get_displayed_label(0) == "Name: photo_00"
         assert gallery.get_formatter() is not None
 
         loads_after_render = gallery._thumbnail_cache._load_count
         gallery.set_formatter(lambda p: f"{Path(p).stat().st_size} B")
         root.update()
-        assert gallery.get_formatted_label(0).endswith(" B")
+        assert gallery.get_displayed_label(0).endswith(" B")
         assert gallery._thumbnail_cache._load_count == loads_after_render
 
         gallery.set_formatter(None)
         root.update()
-        assert gallery.get_formatted_label(0) == photos[0].name
+        assert gallery.get_displayed_label(0) == photos[0].name
         assert gallery._thumbnail_cache._load_count == loads_after_render
 
         # Reducing image_cache_size evicts oldest thumbnails down to max_size=2

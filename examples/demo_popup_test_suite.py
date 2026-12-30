@@ -88,7 +88,7 @@ class DemoApp(ctk.CTk):
             master=self,
             title="Delete Database Record",
             text="Are you sure you want to permanently delete this customer record? This operation cannot be undone.",
-            icon="warning",
+            preset="warning",
             buttons=[
                 {
                     "text": "Delete Permanently",
@@ -97,9 +97,9 @@ class DemoApp(ctk.CTk):
                 },
                 {"text": "Cancel", "value": "cancelled", "role": "cancel"},
             ],
-            cancel_button="cancelled",
+            cancel_value="cancelled",
         )
-        self._log(popup.get())
+        self._log(popup.wait())
 
     def _test_three_buttons(self) -> None:
         """Demonstrate 3-button file conflict with distinct semantic roles."""
@@ -107,15 +107,15 @@ class DemoApp(ctk.CTk):
             master=self,
             title="File Already Exists",
             text="A file named 'report_october.docx' already exists in this folder. What would you like to do?",
-            icon="warning",
+            preset="warning",
             buttons=[
                 {"text": "Keep Both", "value": "rename", "role": "primary"},
                 {"text": "Overwrite", "value": "overwrite", "role": "destructive"},
                 {"text": "Cancel", "value": False, "role": "cancel"},
             ],
-            cancel_button=False,
+            cancel_value=False,
         )
-        self._log(popup.get())
+        self._log(popup.wait())
 
     def _test_short_message(self) -> None:
         """Demonstrate standard height message rendered in CTkLabel."""
@@ -125,7 +125,7 @@ class DemoApp(ctk.CTk):
             "as a centered, lightweight text label without scrollbars."
         )
         popup = CTkPopup(master=self, title="Short Message Test", text=text, preset="info")
-        self._log(popup.get())
+        self._log(popup.wait())
 
     def _test_long_traceback(self) -> None:
         """Demonstrate long exception text switching to a scrollable, copyable CTkTextbox."""
@@ -139,20 +139,20 @@ class DemoApp(ctk.CTk):
             ],
             width=520,
         )
-        self._log(popup.get())
+        self._log(popup.wait())
 
     def _test_async_callback(self) -> None:
-        """Demonstrate non-blocking callback execution."""
+        """Demonstrate on_close callback execution."""
 
         def handle_async_result(val: object) -> None:
-            self._log(f"Async Callback Received: {val}")
+            self._log(f"on_close Received: {val}")
 
         CTkPopup(
             master=self,
-            title="Non-Blocking Mode",
-            text="This popup does not freeze Python script execution. It uses callback=handler to process the choice asynchronously.",
+            title="Callback Mode",
+            text="This popup skips wait_window() and calls on_close(result) when dismissed (still modal to parent).",
             preset="info",
-            callback=handle_async_result,
+            on_close=handle_async_result,
         )
         self.status_display.configure(
             text="Dialog opened asynchronously (main app did not pause)",
@@ -177,13 +177,13 @@ class DemoApp(ctk.CTk):
                 popup = CTkPopup(
                     master=self,
                     title="Screen Centered Test",
-                    message=(
+                    text=(
                         "If you minimized the main window, this popup detected that master was "
                         "not viewable and centered directly on your primary monitor!"
                     ),
                     preset="info",
                 )
-                self._log(popup.get())
+                self._log(popup.wait())
 
         _tick(DELAY_TIME_SECONDS)
 
@@ -237,7 +237,7 @@ class DemoApp(ctk.CTk):
                     title="Update Available",
                     text="A new version of the software is ready to download.",
                     preset="info",
-                ).get()
+                ).wait()
             ),
         ).grid(row=1, column=0, padx=10, pady=6, sticky="ew")
 
@@ -250,7 +250,7 @@ class DemoApp(ctk.CTk):
                     title="Low Disk Space",
                     text="Your primary SSD has less than 2 GB remaining.",
                     preset="warning",
-                ).get()
+                ).wait()
             ),
         ).grid(row=1, column=1, padx=10, pady=6, sticky="ew")
 
@@ -263,7 +263,7 @@ class DemoApp(ctk.CTk):
                     title="Network Timeout",
                     text="Failed to connect to the authentication server.",
                     preset="error",
-                ).get()
+                ).wait()
             ),
         ).grid(row=2, column=0, padx=10, pady=6, sticky="ew")
 
@@ -276,7 +276,7 @@ class DemoApp(ctk.CTk):
                     title="Confirm Overwrite",
                     text="A file with this name already exists. Overwrite it?",
                     preset="question",
-                ).get()
+                ).wait()
             ),
         ).grid(row=2, column=1, padx=10, pady=6, sticky="ew")
 
@@ -289,7 +289,7 @@ class DemoApp(ctk.CTk):
                     title="Export Complete",
                     text="All 1,420 rows exported to CSV successfully.",
                     preset="success",
-                ).get()
+                ).wait()
             ),
         ).grid(row=3, column=0, padx=10, pady=6, sticky="ew")
 

@@ -21,7 +21,7 @@ COLOR_OPTIONS: Final[frozenset[str]] = frozenset(
     }
 )
 FONT_OPTIONS: Final[frozenset[str]] = frozenset({"font"})
-STYLE_OPTIONS: Final[frozenset[str]] = COLOR_OPTIONS | FONT_OPTIONS | frozenset({"justify"})
+STYLE_OPTIONS: Final[frozenset[str]] = COLOR_OPTIONS | FONT_OPTIONS | frozenset({"label_alignment"})
 
 _VALID_ALIGNMENTS: Final[frozenset[str]] = frozenset({"left", "center", "right"})
 _FONT_SHORTCUTS: Final[frozenset[str]] = frozenset({"bold", "italic", "bold italic", "bold_italic"})
@@ -43,10 +43,8 @@ class GalleryStyleResolver:
         self._get_frame_color = get_frame_color
         self._apply_font_scaling = apply_font_scaling
 
-        self._options: dict[str, Any] = {
-            name: self._with_default(name, options.get(name)) for name in STYLE_OPTIONS
-        }
-        self._validate_justify(self._options["justify"])
+        self._options: dict[str, Any] = {name: self._with_default(name, options.get(name)) for name in STYLE_OPTIONS}
+        self._validate_label_alignment(self._options["label_alignment"])
 
         self._colors: dict[str, str] = {}
         self._scaled_font: Any = None
@@ -61,8 +59,8 @@ class GalleryStyleResolver:
 
     def configure_options(self, options: Mapping[str, Any]) -> bool:
         """Apply new style options and return True if the label font changed."""
-        if "justify" in options:
-            self._validate_justify(options["justify"])
+        if "label_alignment" in options:
+            self._validate_label_alignment(options["label_alignment"])
 
         for name, value in options.items():
             self._options[name] = self._with_default(name, value)
@@ -86,9 +84,9 @@ class GalleryStyleResolver:
         return self._colors
 
     @property
-    def justify(self) -> str:
+    def label_alignment(self) -> str:
         """Return the active label alignment ('left', 'center', or 'right')."""
-        return str(self._options["justify"]).lower()
+        return str(self._options["label_alignment"]).lower()
 
     @property
     def scaled_font(self) -> Any:
@@ -157,15 +155,15 @@ class GalleryStyleResolver:
             return theme["CTkButton"]["text_color"]
         if name == "font":
             return ctk.CTkFont()
-        if name == "justify":
+        if name == "label_alignment":
             return "center"
         return None
 
     @staticmethod
-    def _validate_justify(value: Any) -> None:
-        """Ensure justify is one of 'left', 'center', or 'right'."""
+    def _validate_label_alignment(value: Any) -> None:
+        """Ensure label_alignment is one of 'left', 'center', or 'right'."""
         if not isinstance(value, str) or value.lower() not in _VALID_ALIGNMENTS:
-            raise ValueError(f"Invalid justify value {value!r}; expected 'left', 'center', or 'right'")
+            raise ValueError(f"Invalid label_alignment value {value!r}; expected 'left', 'center', or 'right'")
 
     @staticmethod
     def _resolve_font_descriptor(raw_font: Any) -> Any:

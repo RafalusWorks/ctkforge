@@ -97,7 +97,7 @@ def main() -> None:
         if not items:
             return
 
-        current = {"index": gallery.get_display_item(item_id), "image": None}
+        current = {"index": gallery.get_item_index(item_id), "image": None}
 
         dialog = ctk.CTkToplevel(app)
         dialog.geometry("820x500")
@@ -183,13 +183,13 @@ def main() -> None:
         dialog.focus_set()
 
     def _on_remove(item_id: int) -> None:
-        """Delete the clicked card using its permanent item ID."""
-        display_idx = gallery.get_display_item(item_id)
+        """Delete the clicked card using its internal item ID."""
+        display_idx = gallery.get_item_index(item_id)
         gallery.delete_items(display_idx)
         _refresh_status(f"Removed item_id={item_id}")
 
     def _on_double_click(item_id: int) -> None:
-        """Report the permanent item ID when a card is double-clicked."""
+        """Report the internal item ID when a card is double-clicked."""
         _refresh_status(f"Double-clicked item_id={item_id} ({gallery.get_item_by_id(item_id)})")
 
     def _toggle_mode(value: str) -> None:
@@ -377,7 +377,7 @@ def main() -> None:
         remove_button=True,
         image_cache_size=1024,
         card_hover_color=("gray82", "gray24"),
-        command=_update_preview,
+        on_select=_update_preview,
         on_check=_on_check,
         on_expand=_on_expand,
         on_remove=_on_remove,

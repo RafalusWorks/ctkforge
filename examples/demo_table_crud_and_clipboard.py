@@ -43,7 +43,7 @@ TABLE_HEADERS: Final[list[str]] = [
 ]
 
 COLUMN_WIDTHS: Final[dict[int | str, int | str]] = {
-    "default": "auto",
+    "default": "fill",
     0: 130,  # Transaction ID
     1: 150,  # Date & Time
     2: 160,  # Customer Name
@@ -58,7 +58,7 @@ COLUMN_WIDTHS: Final[dict[int | str, int | str]] = {
 
 TABLE_SORT_KEY: Final[dict[int | str, str]] = {
     "default": "str",
-    1: "date",
+    1: "iso_date",
     6: "int",
     7: "float",
     8: "float",
@@ -241,12 +241,8 @@ class TableDemoApp(ctk.CTk):
             "Verified",
         ]
 
-        if self._table.cget("selection_target") == "cell":
-            selected_cells = self._table.get_selected_cells()
-            target_idx = (selected_cells[0][0] + 1) if selected_cells else 0
-        else:
-            selected_rows = self._table.get_selected_rows()
-            target_idx = (selected_rows[0] + 1) if selected_rows else 0
+        selected_rows = self._table.get_selected_rows()
+        target_idx = (selected_rows[0] + 1) if selected_rows else 0
 
         inserted_disp = self._table.insert_row(target_idx, new_row)
         self._table.clear_selection(notify=False)
@@ -264,10 +260,7 @@ class TableDemoApp(ctk.CTk):
 
     def _delete_selected_rows(self) -> None:
         """Delete currently selected row(s), supporting both row and cell selection modes."""
-        if self._table.cget("selection_target") == "cell":
-            selected_rows = sorted({r for r, _ in self._table.get_selected_cells()})
-        else:
-            selected_rows = self._table.get_selected_rows()
+        selected_rows = self._table.get_selected_rows()
 
         if not selected_rows:
             self._status_label.configure(
@@ -425,7 +418,7 @@ class TableDemoApp(ctk.CTk):
             corner_radius=5,
             border_width=1,
             header_sortable={0: False, 1: False},
-            command=self._on_table_selection,
+            on_select=self._on_table_selection,
         )
         self._table.grid(row=2, column=0, sticky="nsew", padx=20, pady=(0, 8))
 
