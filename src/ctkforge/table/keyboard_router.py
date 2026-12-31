@@ -5,9 +5,9 @@ import tkinter as tk
 from collections.abc import Callable
 from typing import Any
 
+from ctkforge.data_store import CTkDataStore
 from ctkforge.table.column_layout import ColumnLayoutManager
 from ctkforge.table.constants import TK_SHIFT_MASK
-from ctkforge.table.data_model import TableDataModel
 from ctkforge.table.selection_manager import SelectionManager
 
 __all__ = ["KeyboardRouter"]
@@ -18,7 +18,7 @@ class KeyboardRouter:
 
     def __init__(
         self,
-        data_model: TableDataModel,
+        data_store: CTkDataStore,
         selection_manager: SelectionManager,
         layout_mgr: ColumnLayoutManager,
         *,
@@ -52,7 +52,7 @@ class KeyboardRouter:
             notify_selection_changed: Calls the user's selection callback.
             redraw: Repaints the table.
         """
-        self._data_model = data_model
+        self._data_store = data_store
         self._selection_manager = selection_manager
         self._layout_mgr = layout_mgr
         self._get_page_row_count = get_page_row_count
@@ -66,6 +66,10 @@ class KeyboardRouter:
         self._copy_selection = copy_selection
         self._notify_selection_changed = notify_selection_changed
         self._redraw = redraw
+
+    def set_data_store(self, data_store: CTkDataStore) -> None:
+        """Swap the backing data store used to read visible row counts."""
+        self._data_store = data_store
 
     def bind_to(self, canvas: tk.Canvas) -> None:
         """Attach every keyboard shortcut the table supports to the given canvas."""
@@ -88,7 +92,7 @@ class KeyboardRouter:
 
     def _navigate_focus(self, delta_row: int, delta_col: int, event: Any) -> str:
         """Move keyboard focus by row and column offsets and slide the view if needed."""
-        if self._data_model.row_count == 0:
+        if self._data_store.visible_count == 0:
             return "break"
 
         visible_cols = self._layout_mgr.get_visible_columns()
@@ -96,7 +100,7 @@ class KeyboardRouter:
             return "break"
 
         is_shift = bool(event.state & TK_SHIFT_MASK)
-        total_rows = self._data_model.row_count
+        total_rows = self._data_store.visible_count
         focused_row = self._selection_manager.focused_row
         focused_col = self._selection_manager.focused_col
 
@@ -135,17 +139,17 @@ class KeyboardRouter:
 
     def _on_home(self, event: Any) -> str:
         """Jump focus straight to the first row."""
-        if self._data_model.row_count == 0:
+        if self._data_store.visible_count == 0:
             return "break"
         cur_row = self._selection_manager.focused_row or 0
         return self._navigate_focus(-cur_row, 0, event)
 
     def _on_end(self, event: Any) -> str:
         """Jump focus straight to the last row."""
-        if self._data_model.row_count == 0:
+        if self._data_store.visible_count == 0:
             return "break"
         cur_row = self._selection_manager.focused_row or 0
-        last_row = self._data_model.row_count - 1
+        last_row = self._data_store.visible_count - 1
         return self._navigate_focus(last_row - cur_row, 0, event)
 
     def _on_select_all(self, _event: Any) -> str:

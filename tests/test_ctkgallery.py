@@ -692,3 +692,174 @@ def test_destroy_mid_load_is_clean(
     thumb_threads = [t for t in threading.enumerate() if t.name.startswith("ctkforge-thumb-")]
     assert thumb_threads
     assert all(t.daemon for t in thumb_threads)
+
+
+def test_gallery_1d_sort_filter_and_selection_remap(root: ctk.CTk, tmp_path: Path) -> None:
+    """Built-in 1D sorting and filtering preserve ticks, keep blanks last, and remap selection."""
+    photos = _make_sample_images(tmp_path, count=3)  # img_0, img_1, img_2
+    items = [
+        (photos[2], "Charlie"),
+        (photos[0], "Alpha"),
+        None,
+        (photos[1], "Bravo"),
+    ]
+    selects: list[list[int]] = []
+    gallery = CTkGallery(
+        root,
+        width=700,
+        height=400,
+        items=items,
+        selection_mode="multiple",
+        checkboxes=True,
+        on_select=selects.append,
+    )
+    try:
+        gallery.pack(fill="both", expand=True)
+        root.update()
+
+        gallery.set_item_checked(0, True)  # Charlie (id 0)
+        gallery.select_item(0)  # Charlie
+        gallery.select_item(1)  # Alpha
+        selects.clear()
+
+        gallery.sort_by(ascending=True)
+        assert [gallery.get_displayed_label(i) for i in range(4)] == ["Alpha", "Bravo", "Charlie", ""]
+        assert gallery.get_checked_items() == [2]
+        assert gallery.get_selected_items() == [0, 2]
+
+        # Descending keeps blank at the end too
+        gallery.sort_by(ascending=False)
+        assert [gallery.get_displayed_label(i) for i in range(4)] == ["Charlie", "Bravo", "Alpha", ""]
+        assert gallery.get_checked_items() == [0]
+
+        # Filtering out Charlie drops its selection immediately but keeps its tick
+        gallery.set_filter(lambda item: item is not None and item[1] != "Charlie")
+        assert gallery.visible_count == 2
+        assert gallery.total_count == 4
+        assert gallery.get_item_index(0) is None
+        assert gallery.get_selected_items() == [1]  # Alpha stayed selected
+
+        # Un-filtering puts Charlie back sorted, keeps tick, does NOT resurrect selection
+        gallery.clear_filter()
+        assert gallery.get_selected_items() == [2]  # Alpha moved back to index 2 in Z-A order
+        assert gallery.get_checked_ids() == [0]
+
+        # Delete Charlie and clear sort -> Charlie is never resurrected
+        charlie_idx = gallery.get_item_index(0)
+        assert charlie_idx is not None
+        gallery.delete_items(charlie_idx)
+        gallery.clear_sort()
+        assert gallery.total_count == 3
+        with pytest.raises(IndexError):
+            gallery.get_item_index(0)
+    finally:
+        gallery.destroy()
+
+
+def test_gallery_2d_modes_labels_and_default_sort(root: ctk.CTk, tmp_path: Path) -> None:
+    """2D gallery defaults image_column to 0, supports all 4 label modes, and sorts cleanly."""
+    from ctkforge.data_store import CTkDataStore
+
+    photos = _make_sample_images(tmp_path, count=2)
+    rows = [
+        [photos[1], "Zebra", 20],
+        [photos[0], "Apple", 10],
+    ]
+    store = CTkDataStore(rows, headers=["Photo", "Title", "Score"])
+
+    # Rule 2: 2D store attached without image_column defaults to column 0
+    gallery = CTkGallery(root, width=700, height=400, data=store)
+    try:
+        gallery.pack(fill="both", expand=True)
+        root.update()
+        assert gallery._get_effective_image_col() == 0
+        # Mode 4 (neither label_column nor formatter): filename
+        assert gallery.get_displayed_label(0) == photos[1].name
+
+        # Rule 3: sort_by() with no key sorts by image_column when label_column is unset
+        gallery.sort_by()
+        assert gallery.get_displayed_label(0) == photos[0].name
+
+        # Mode 3 (label_column only)
+        gallery.configure(label_column="Title")
+        assert gallery.get_displayed_label(0) == "Apple"
+        gallery.sort_by(ascending=False)
+        assert gallery.get_displayed_label(0) == "Zebra"
+
+        # Mode 1 (both label_column and formatter -> column value passed to formatter)
+        gallery.configure(formatter=lambda val: f"[{val.upper()}]")
+        assert gallery.get_displayed_label(0) == "[ZEBRA]"
+
+        # Mode 2 (formatter only -> full 2D row passed to formatter)
+        gallery.configure(label_column=None, formatter=lambda row: f"{row[1]}={row[2]}")
+        assert gallery.get_displayed_label(0) == "Zebra=20"
+    finally:
+        gallery.destroy()
+
+
+def test_shared_store_live_sync_between_table_and_gallery(root: ctk.CTk, tmp_path: Path) -> None:
+    """CTkTable and CTkGallery linked via table.cget('data') stay in sync without double-firing check callbacks."""
+    from ctkforge import CTkTable
+
+    photos = _make_sample_images(tmp_path, count=3)
+    table_checks: list[tuple[int, bool]] = []
+    gallery_checks: list[tuple[int, bool]] = []
+
+    table = CTkTable(
+        root,
+        headers=["Photo", "Category", "Size"],
+        values=[
+            [photos[0], "Lake", 10],
+            [photos[1], "Coast", 30],
+            [photos[2], "Forest", 20],
+        ],
+        sort_key={"Size": "int"},
+        column_types={"Photo": "image"},
+        image_checkboxes=True,
+        on_image_check=lambda rid, checked: table_checks.append((rid, checked)),
+    )
+    shared = table.cget("data")
+    gallery = CTkGallery(
+        root,
+        data=shared,
+        image_column="Photo",
+        label_column="Category",
+        checkboxes=True,
+        on_check=lambda rid, checked: gallery_checks.append((rid, checked)),
+    )
+    try:
+        table.pack(fill="both", expand=True)
+        gallery.pack(fill="both", expand=True)
+        root.update()
+
+        with pytest.raises(ValueError, match="Cannot pass both"):
+            CTkGallery(root, data=shared, items=photos)
+
+        # Tick in table -> gallery sees it immediately, gallery.on_check does NOT fire
+        table.set_row_checked(1, True, notify=True)
+        assert gallery.is_item_checked(1) is True
+        assert len(table_checks) == 1
+        assert gallery_checks == []
+
+        # Sort in table -> gallery reorders in lockstep
+        table.sort_by("Size", ascending=True)
+        assert [gallery.get_displayed_label(i) for i in range(3)] == ["Lake", "Forest", "Coast"]
+        assert gallery.get_checked_items() == [2]
+
+        # Checked-only filter hides unchecked rows in both views
+        table.set_checked_only(True)
+        assert table.visible_count == 1
+        assert gallery.visible_count == 1
+        assert gallery.get_displayed_label(0) == "Coast"
+
+        # Rule 5: configure(items=...) resets the shared store in place for both widgets
+        gallery.configure(items=[[photos[0], "Fresh", 1]])
+        assert table.total_count == 1
+        assert table.get_cell(0, "Category") == "Fresh"
+    finally:
+        gallery.destroy()
+        table.destroy()
+
+    # Destroying widgets unsubscribed cleanly from the shared data object
+    assert shared._listeners == []
+    assert shared._image_col_predicates == []

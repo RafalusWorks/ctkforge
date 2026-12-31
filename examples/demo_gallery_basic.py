@@ -4,7 +4,7 @@ Demonstrates:
   - Repeating sample scenery photos 6 times (36 photos) plus 1 missing file and 1 blank tile (38 cards).
   - Auto-reflowing Windows Explorer-style grid spacing when resizing the window.
   - Dynamic label switching with set_formatter() without reloading cached thumbnails.
-  - Host-side sorting (Default / Sort A-Z / Sort Z-A) passed back into configure(items=...).
+  - Built-in sorting (Default / A-Z / Z-A) that keeps checkmarks, selection, and deletions intact.
   - Checkbox selection, modal expand preview, card removal, double-click callback, and Light/Dark mode toggle.
 
 Author: Rafalus
@@ -51,15 +51,6 @@ def _build_items() -> list[Any]:
     return items
 
 
-def _sort_key_for_item(item: Any) -> tuple[int, str]:
-    """Sort photo cards by their label or filename while keeping blank tiles at the end."""
-    path, explicit_label = parse_image_cell(item)
-    if path is None:
-        return (1, "")
-    name = explicit_label if explicit_label else Path(path).name
-    return (0, name.lower())
-
-
 def main() -> None:
     """Launch the interactive CTkGallery demo window."""
     # --- 1. Window & State ---
@@ -69,18 +60,20 @@ def main() -> None:
     app.geometry("1160x680")
     app.minsize(720, 460)
 
-    original_items = _build_items()
+    initial_items = _build_items()
     preview_refs: dict[str, ctk.CTkImage | None] = {"current": None}
-    status_var = ctk.StringVar(value=f"Cards: {len(original_items)} | Checked: 0 — resize window to see reflow.")
+    status_var = ctk.StringVar(value=f"Cards: {len(initial_items)} | Checked: 0 — resize window to see reflow.")
 
     # --- 2. Callbacks & Helpers ---
     # All functions triggered by top bar controls, card actions, and window close.
     def _refresh_status(note: str = "") -> None:
         """Update the bottom status bar with card and checked counts."""
-        total = len(gallery.get())
-        checked = len(gallery.get_checked_items())
+        visible = gallery.visible_count
+        total = gallery.total_count
+        checked = len(gallery.get_checked_ids())
+        count_text = f"{visible}" if visible == total else f"{visible} / {total}"
         prefix = f"{note} — " if note else ""
-        status_var.set(f"{prefix}Cards: {total} | Checked: {checked}")
+        status_var.set(f"{prefix}Cards: {count_text} | Checked: {checked}")
 
     def _on_check(_item_id: int, _checked: bool) -> None:
         """Refresh the checked count after toggling a card checkbox."""
@@ -117,6 +110,8 @@ def main() -> None:
     def _on_remove(item_id: int) -> None:
         """Delete the clicked card using its internal item ID."""
         display_idx = gallery.get_item_index(item_id)
+        if display_idx is None:
+            return
         gallery.delete_items(display_idx)
         _refresh_status(f"Removed item_id={item_id}")
 
@@ -172,17 +167,12 @@ def main() -> None:
             gallery.set_formatter(lambda _p: "")
 
     def _on_sort_mode_changed(choice: str) -> None:
-        """Demonstrate host-side sorting by ordering items and passing them back to CTkGallery."""
-        current = gallery.get()
+        """Sort cards using built-in sorting so checkmarks and deletions stay intact."""
         if choice == "Default":
-            gallery.configure(items=original_items)
-            _clear_preview("Select a card")
+            gallery.clear_sort()
             _refresh_status("Restored default order")
             return
-        reverse = choice == "Z-A"
-        sorted_items = sorted(current, key=_sort_key_for_item, reverse=reverse)
-        gallery.configure(items=sorted_items)
-        _clear_preview("Select a card")
+        gallery.sort_by(ascending=(choice == "A-Z"))
         _refresh_status(f"Sorted {choice}")
 
     def _on_closing() -> None:
@@ -229,7 +219,7 @@ def main() -> None:
 
     gallery = CTkGallery(
         content,
-        items=original_items,
+        items=initial_items,
         selection_mode="multiple",
         checkboxes=True,
         expand_button=True,

@@ -13,10 +13,11 @@ Practical guide for building a responsive, auto-reflowing CustomTkinter thumbnai
 4. [Top-Strip Controls](#4-top-strip-controls)
 5. [Dynamic Labels with Formatters](#5-dynamic-labels-with-formatters)
 6. [Mutations & Internal Item IDs](#6-mutations--internal-item-ids)
-7. [Host-Side Sorting](#7-host-side-sorting)
-8. [Selection & Keyboard Navigation](#8-selection--keyboard-navigation)
-9. [Common Pitfalls](#9-common-pitfalls)
-10. [Complete Working Recipe](#10-complete-working-recipe)
+7. [Built-In Sorting & Filtering](#7-built-in-sorting--filtering)
+8. [Sharing Live Data with CTkTable](#8-sharing-live-data-with-ctktable)
+9. [Selection & Keyboard Navigation](#9-selection--keyboard-navigation)
+10. [Common Pitfalls](#10-common-pitfalls)
+11. [Complete Working Recipe](#11-complete-working-recipe)
 
 ---
 
@@ -139,7 +140,7 @@ gallery.set_formatter(None)  # Restores (path, label) or filename fallback
 Like `CTkTable`, `CTkGallery` separates visual **display positions** from internal **`item_id`** integers:
 
 - Display positions (`0, 1, 2, ...`) shift whenever earlier cards are inserted or deleted.
-- `item_id` stays attached to the same item across `insert_item()`, `update_item()`, and `delete_items()`, **not** across `configure(items=...)`. Replacing the list regenerates all `item_id` values starting from `0` and clears selection/checkmarks.
+- `item_id` stays attached to the same item across `insert_item()`, `update_item()`, and `delete_items()`, **not** across `configure(items=...)`. Replacing the list regenerates all `item_id` values starting from `0` and clears selection, checkmarks, filter, `checked_only`, sort, and vertical scroll position.
 
 Action callbacks (`on_check`, `on_expand`, `on_remove`, `on_double_click`) receive `item_id`. Selection methods (`get_selected_items()`, `select_item()`, `deselect_item()`, `on_select`), checked-list inspection (`get_checked_items()`), and mutation methods (`insert_item()`, `update_item()`, `delete_items()`) work with current display positions.
 
@@ -151,31 +152,110 @@ Translate between them with:
 
 ---
 
-## 7. Host-Side Sorting
+## 7. Built-In Sorting & Filtering
 
-`CTkGallery` does not ship a built-in sorting engine. Sort your list in application code and pass the ordered list back via `configure(items=...)`:
+`CTkGallery` sorts and filters cards directly without replacing `items`, so checkmarks, permanent `item_id`s, and deletions stay intact:
 
 ```python
-from pathlib import Path
-from ctkforge.thumbnail_cache import parse_image_cell
+gallery.sort_by()  # Sort A-Z (blank cards stay at the end)
+gallery.sort_by(ascending=False)  # Sort Z-A (blank cards still stay at the end)
+gallery.clear_sort()  # Restore original order (never brings back deleted cards)
 
-
-def sort_gallery_by_name(reverse: bool = False) -> None:
-    def key(item: object) -> tuple[int, str]:
-        path, label = parse_image_cell(item)
-        if path is None:
-            return (1, "")  # Keep blank tiles at the end
-        return (0, (label or Path(path).name).lower())
-
-    ordered = sorted(gallery.get(), key=key, reverse=reverse)
-    gallery.configure(items=ordered)
+gallery.set_filter(lambda item: item is not None)  # Hide blank slots without losing ticks
+gallery.set_checked_only(True)  # Show only checked cards (combines with filter)
+gallery.clear_filter()  # Clear both filter and checked-only
 ```
 
-> Calling `configure(items=...)` regenerates `item_id`s, clears selection/checkmarks, and resets vertical scroll to the top, while keeping scaled thumbnails warm in the cache.
+To share the same records, checkmarks, filter, and sort live with a `CTkTable`, see [Sharing Live Data with CTkTable](#8-sharing-live-data-with-ctktable) below.
 
 ---
 
-## 8. Selection & Keyboard Navigation
+## 8. Sharing Live Data with CTkTable
+
+You do **not** need any extra helper class to connect a `CTkGallery` and a `CTkTable`. Grab the live data from whichever widget you built first with `.cget("data")` and hand it to the second one.
+
+### Connect a Gallery to an Existing Table (One Line)
+
+If your app already has a `CTkTable`, add a gallery in one line without rewriting any of your existing `table.*` calls:
+
+```python
+gallery = CTkGallery(
+    app,
+    data=table.cget("data"),
+    image_column="Photo",
+    label_column="Name",
+)
+```
+
+* If you leave `image_column` out, `CTkGallery` automatically uses column `0`.
+* Card labels follow four simple rules:
+  * Both `label_column` and `formatter` set: passes that column's value into `formatter(value)`.
+  * Only `formatter` set: passes the entire row into `formatter(row)` (useful for calculated text like `f"{row[1]} ({row[2]} KB)"`).
+  * Only `label_column` set: shows that column's value as-is.
+  * Neither set: shows the image cell's explicit label or file name.
+* Calling `gallery.sort_by()` with no key sorts by `label_column` if set, otherwise `image_column`.
+* Do not pass both `data=` and `items=` at the same time — that raises `ValueError`.
+
+### Connect a Table to an Existing Gallery (One Line)
+
+If you built the gallery first, connect a table the same way:
+
+```python
+table = CTkTable(
+    app,
+    data=gallery.cget("data"),
+    column_types={"Photo": "image"},
+    row_height=90,
+)
+```
+
+Because a table needs columns, the gallery must hold **multi-column rows** with `headers` — not a plain flat list of photo paths:
+
+```python
+# Will raise ValueError if connected to CTkTable (only 1 value per card):
+gallery = CTkGallery(app, items=[Path("lake.jpg"), Path("coast.jpg")])
+
+# Works cleanly with CTkTable (headers + one row list per card):
+gallery = CTkGallery(
+    app,
+    headers=["Photo", "Name", "Size KB"],
+    items=[
+        [Path("lake.jpg"), "Lake", 420],
+        [Path("coast.jpg"), "Coast", 1850],
+    ],
+    image_column="Photo",
+    label_column="Name",
+)
+table = CTkTable(app, data=gallery.cget("data"), column_types={"Photo": "image"})
+```
+
+When `headers` is omitted on `CTkTable`, it automatically copies the column names from the gallery.
+
+### What Stays in Sync vs. What Stays Separate
+
+* **Stays in sync automatically:**
+  * Adding, editing, or deleting records from either widget.
+  * Checkmarks (tick a photo in the gallery and the table row ticks right away).
+  * Active filter, `checked_only`, and sort order.
+  * Calling `configure(items=...)` or `configure(values=...)` replaces the shared records for both views at once.
+* **Stays separate on each widget:**
+  * Selected highlights and scroll position.
+  * Click and check callbacks (`on_check` only fires when the user clicks in the gallery; `on_image_check` only fires when the user clicks in the table).
+
+### Hiding, Swapping, or Destroying One View
+
+* To switch between views quickly, hide one with `table.grid_remove()` (or `pack_forget()`) and show the other — both stay ready in memory.
+* If you destroy one view to replace it later, save `saved = gallery.cget("data")` (or `table.cget("data")`) before calling `.destroy()`, then pass `data=saved` to the new widget so your rows, checkmarks, filter, and sort carry over.
+
+For a complete runnable example with Split, Table, and Gallery switching, run:
+
+```powershell
+python examples/demo_shared_table_gallery.py
+```
+
+---
+
+## 9. Selection & Keyboard Navigation
 
 Set `selection_mode="multiple"` to allow multi-select with `Ctrl+Click`, `Shift+Click`, `Shift+Arrows`, and `Ctrl+A`. Supported navigation keys are:
 
@@ -189,7 +269,7 @@ Set `selection_mode="multiple"` to allow multi-select with `Ctrl+Click`, `Shift+
 
 ---
 
-## 9. Common Pitfalls
+## 10. Common Pitfalls
 
 1. **Passing display index inside `on_remove`:** `on_remove` passes `item_id`, not display index. Always call `gallery.get_item_index(item_id)` before `gallery.delete_items(...)`.
 2. **Expecting `CTkLabel.configure(image=None)` to clear a preview label:** In CustomTkinter, clearing a `CTkLabel` image also requires `label._label.configure(image="")` before releasing your `CTkImage` reference.
@@ -197,9 +277,9 @@ Set `selection_mode="multiple"` to allow multi-select with `Ctrl+Click`, `Shift+
 
 ---
 
-## 10. Complete Working Recipe
+## 11. Complete Working Recipe
 
-Run the bundled 38-card interactive demo to see Explorer-style reflow, dynamic labels, host-side sorting, checkboxes, modal expand preview, card removal, and Light/Dark switching together:
+Run the bundled 38-card interactive demo to see Explorer-style reflow, dynamic labels, built-in sorting, checkboxes, modal expand preview, card removal, and Light/Dark switching together:
 
 ```powershell
 python examples/demo_gallery_basic.py

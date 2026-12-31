@@ -23,6 +23,7 @@ A fast, modern data table widget for CustomTkinter with built-in sorting, select
    - [Configuration & Inspection](#configuration--inspection)
    - [Data & Row Operations](#data--row-operations)
    - [Selection Management](#selection-management)
+   - [Filtering](#filtering)
    - [Sorting](#sorting)
    - [Viewport & Navigation](#viewport--navigation)
    - [Cell Editing Methods](#cell-editing-methods)
@@ -92,6 +93,9 @@ CTkTable(
     | dict[int | str, Literal["left", "center", "right"]] = "left",
     # Dataset, Rows & Columns
     values: list[list[Any]] | None = None,
+    data: Any | None = None,
+    filter: Callable[[list[Any]], bool] | None = None,
+    checked_only: bool = False,
     show_columns: bool | dict[int | str, bool] = True,
     column_widths: int | Literal["fill"] | dict[int | str, int | Literal["fill"]] | None = None,
     sort_key: Literal["str", "int", "float", "iso_date"]
@@ -120,7 +124,7 @@ CTkTable(
     column_types: ColumnType | dict[int | str, ColumnType] = "text",
     image_cache_size: int = 256,
     image_checkboxes: bool = False,
-    on_image_check: Callable[[int, int, bool], None] | None = None,
+    on_image_check: Callable[[int, bool], None] | None = None,
     image_expand_button: bool = False,
     image_remove_button: bool = False,
     on_image_expand: Callable[[int, int], None] | None = None,
@@ -166,7 +170,10 @@ Additional `**kwargs` are forwarded to `ctk.CTkFrame`.
 
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `values` | `list[list[Any]] \| None` | `None` | 2D list of row records representing the dataset. When `headers` is omitted, the length of the first row determines the column count. Replacing `values` via `configure(values=...)` resets all internal `row_id` values to `0..N-1` (rebuild any external `row_id` mapping dicts afterwards) and clears sort state, custom cell text colors, selection, and vertical scroll position. |
+| `values` | `list[list[Any]] \| None` | `None` | 2D list of row records. Cannot be passed together with `data=` (raises `ValueError`). Calling `configure(values=...)` resets the backing store in place (including when shared), resets `row_id` values to `0..N-1`, and clears filter, sort, ticks, custom cell colors, selection, and vertical scroll position. |
+| `data` | `Any \| None` | `None` | Optional shared data from a multi-column `CTkGallery` via `gallery.cget("data")` so both views stay live-synced. Cannot be passed together with `values=` (raises `ValueError`). Raises `ValueError` if the gallery only holds a plain 1D photo list. Inherits `headers` from the gallery when `headers` is omitted. See [Sharing Live Data with CTkGallery](table_user_guide.md#6-sharing-live-data-with-ctkgallery). |
+| `filter` | `Callable[[list[Any]], bool] \| None` | `None` | Live row filter function. Hides rows where `filter(row)` returns `False` without losing ticks, sort state, or custom cell text colors. |
+| `checked_only` | `bool` | `False` | When `True`, shows only checked rows (combines with `filter`). |
 | `show_columns` | `bool \| dict[int \| str, bool]` | `True` | *(Scoped Attribute)* Column visibility toggle. Accepts a boolean (e.g. `False`) or a dict for per-column overrides by index or header title (e.g. `{"default": True, 0: False, "Salary": False}`). Hidden columns are not displayed and are excluded from `copy_selection()`, though their data remains in `values` and `get()`. Omitting `"default"` in a dict reconfigure resets the baseline to `True`. Defaults to `True`. |
 | `column_widths` | `int \| str \| dict \| None` | `None` | *(Scoped Attribute)* Column widths in logical pixels or `"fill"` viewport-flex space. `"fill"` (and `None`) shares leftover canvas width across flexing columns — it does **not** fit to cell text (use `auto_fit_column()` / `auto_fit_columns()` for that). `"image"` columns ignore `"fill"` and default to a fixed `120` px width unless given an explicit int. Dragging any divider or calling `auto_fit_column()` / `auto_fit_columns()` freezes all flexing columns at their current pixel widths. |
 | `sort_key` | `str \| Callable \| dict \| None` | `None` | *(Scoped Attribute)* Key for column sorting (`"str"`, `"int"`, `"float"`, `"iso_date"`, or any custom `Callable`). `"iso_date"` compares plain `str(raw_val)` (no date parsing; works only for zero-padded ISO `YYYY-MM-DD` strings). `"int"` and `"float"` extract the first numeric value (allowing commas, sign, and decimals), falling back to `0` / `0.0`. `configure(sort_key=...)` replaces previous rules (`None` resets to `"str"`), does **not** re-sort until the next sort action, and `cget("sort_key")` always returns a dict with `"default"`. |
@@ -178,7 +185,7 @@ Additional `**kwargs` are forwarded to `ctk.CTkFrame`.
 | `alternate_row_color` | `str \| tuple[str, str] \| None` | `None` | Odd display row (`1, 3, 5, ...`) background color for opt-in zebra striping (single color or `(light, dark)` tuple, e.g. `("gray92", "gray14")`). Defaults to `None` (matches `row_color`, no striping). |
 | `column_types` | `str \| dict[int \| str, str]` | `"text"` | *(Scoped Attribute)* Sets each column's cell kind (`"text"` or `"image"`), not Python data types (use `sort_key` for numeric/date sorting). Accepts a single type name (e.g. `"image"`) or a dict keyed by index or header title (e.g. `{"Photo": "image"}`, with unmentioned columns falling back to `"default"` or `"text"`). Image columns are read-only thumbnail cells accepting `str \| Path`, `(path, label)` tuples (`""` hides the label), or `None` / `""` for a blank cell; unspecified widths default to `120` logical pixels, divider dragging and auto-fit are locked, and sorting defaults to case-insensitive file name (unless a global callable `sort_key` is set). |
 | `image_cache_size` | `int` | `256` | Maximum number of scaled thumbnails kept in memory (minimum 1). Thumbnails load automatically in the background (see [Image Columns](table_user_guide.md#image-columns)); scrolling back past `256` images reloads older thumbnails without freezing the window. |
-| `image_checkboxes` | `bool` | `False` | Global toggle (applies to every image column) that draws a clickable checkbox in the upper-left corner above each non-blank image cell. Defaults to `False`. |
+| `image_checkboxes` | `bool` | `False` | Global toggle that draws one clickable checkbox per row in the upper-left corner of the **first visible image column** (respecting `show_columns`). Additional image columns render thumbnails without duplicate checkboxes. Defaults to `False`. |
 | `image_expand_button` | `bool` | `False` | Global toggle that draws a clickable expand icon (`⤢`) in the upper-right corner above each non-blank image cell. Moves to the far-right corner when `image_remove_button` is `False`, or sits left of the remove icon when both are enabled. Display + callback only (no built-in viewer). Defaults to `False`. |
 | `image_remove_button` | `bool` | `False` | Global toggle that draws a clickable remove icon (`×`) in the upper-right corner above each non-blank image cell. Display + callback only (does not delete the row automatically). Defaults to `False`. |
 
@@ -202,7 +209,7 @@ table = CTkTable(
 | `selected_color` | `str \| tuple[str, str] \| None` | `None` | Highlight fill color for selected items (single color or `(light, dark)` tuple). Defaults to active theme button color. |
 | `selected_text_color` | `str \| tuple[str, str] \| None` | `None` | Text color for selected items (single color or `(light, dark)` tuple). Defaults to active theme button text color. |
 | `on_select` | `Callable \| None` | `None` | Callback fired whenever selection changes — via mouse click, keyboard navigation, `Escape`, `delete_rows()`, or `select_*()`/`clear_selection(notify=True)`. Passes `list[int]` of `display_row` indexes when `selection_target="row"`, or `list[tuple[int, int]]` of `(display_row, col)` coordinates when `selection_target="cell"` (never `row_id`). |
-| `on_image_check` | `Callable[[int, int, bool], None] \| None` | `None` | Callback fired when a user clicks an image checkbox: `def on_check(row_id, col, checked): ...`. `row_id` is `CTkTable`'s internal row identifier. |
+| `on_image_check` | `Callable[[int, bool], None] \| None` | `None` | Callback fired when a user clicks a row's image checkbox: `def on_check(row_id, checked): ...`. `row_id` is `CTkTable`'s internal row identifier. |
 | `on_image_expand` | `Callable[[int, int], None] \| None` | `None` | Callback fired when a user clicks the upper-right expand icon (`⤢`): `def on_expand(row_id, col): ...`. `row_id` is `CTkTable`'s internal row identifier. |
 | `on_image_remove` | `Callable[[int, int], None] \| None` | `None` | Callback fired when a user clicks the upper-right remove icon (`×`): `def on_remove(row_id, col): ...`. `row_id` is `CTkTable`'s internal row identifier. |
 | `on_cell_double_click` | `Callable[[int, int], None] \| None` | `None` | Callback fired on mouse double-click of any **non-editable** cell (including image columns): `def on_double_click(row_id, col): ...`. Suppressed on editable cells (which open the inline editor instead) and on checkbox/action icons. `row_id` is `CTkTable`'s internal row identifier, not a database primary key. |
@@ -222,7 +229,7 @@ table = CTkTable(
 | :--- | :--- |
 | `on_select` | `display_row` (`list[int]` in `"row"` mode, `list[tuple[int, int]]` of `(display_row, col)` in `"cell"` mode) |
 | `on_cell_edit` | Internal `row_id` (`row_id, col, old_val, new_val`) |
-| `on_image_check` | Internal `row_id` (`row_id, col, checked`) |
+| `on_image_check` | Internal `row_id` (`row_id, checked`) |
 | `on_image_expand` | Internal `row_id` (`row_id, col`) |
 | `on_image_remove` | Internal `row_id` (`row_id, col`) |
 | `on_cell_double_click` | Internal `row_id` (`row_id, col`) |
@@ -276,11 +283,11 @@ top_row = table.get(row=0)
 first_name = table.get(0, 1)
 ```
 
-#### `.insert_row(index: int | None = None, values: list[Any] | None = None) -> int`
+#### `.insert_row(index: int | None = None, values: list[Any] | None = None) -> int | None`
 Inserts a new record into the dataset.
-- If `index=None`: appends the row to the dataset (respecting any active column sort).
-- If `index` is specified: automatically commits any active sort into static manual order (`commit_sort()`) and inserts the record directly at that visual row position so it stays in place.
-- Returns the new display index.
+- If `index=None`: appends the row to the dataset (respecting any active column sort and filter).
+- If `index` is specified: commits any active sort across all stored records (including hidden ones) and inserts the record directly at that visual row position.
+- Returns the new visible display index, or `None` if an active filter immediately hides the inserted row.
 ```python
 # Append to end (or sorted slot if sorted):
 new_idx = table.insert_row(values=[4, "John von Neumann", "Polymath", "$150,000"])
@@ -394,8 +401,11 @@ selected_rows = table.get_selected_rows()  # e.g. [0, 1]
 row_ids = table.get_row_id(selected_rows)  # e.g. [42, 105]
 ```
 
-#### `.get_display_row(row_id: int | Sequence[int]) -> int | list[int]`
-Translates one or multiple internal row IDs to their current display row indexes (0-based in the full current display order, unaffected by scrolling).
+#### `.get_all() -> list[list[Any]]`
+Returns copies of **all** stored rows (including rows hidden by an active filter) in baseline storage order.
+
+#### `.get_display_row(row_id: int | Sequence[int]) -> int | None | list[int | None]`
+Translates one or multiple internal row IDs to their current visible display row indexes. Returns `None` for rows that still exist in storage but are currently hidden by a filter, and raises `IndexError` only for deleted or invalid IDs.
 ```python
 # Pass a single row ID to locate where it sits right now:
 disp_row_index = table.get_display_row(42)
@@ -480,61 +490,77 @@ Deselects all rows and cells.
 table.clear_selection()
 ```
 
-#### `.get_checked_cells() -> list[tuple[int, int]]`
-Returns checked `(display_row, col)` coordinates in current visual order.
+#### `.get_checked_rows() -> list[int]`
+Returns checked visible display row indexes in current visual order.
 ```python
-checked = table.get_checked_cells()
+checked_rows = table.get_checked_rows()
 ```
 
-#### `.is_cell_checked(row_index: int, col_index: int | str) -> bool`
-Returns whether the checkbox for a specific cell (by display row and column index or header title) is checked.
+#### `.get_checked_ids(visible_only: bool = False) -> list[int]`
+Returns checked permanent row IDs (all stored rows by default, or only visible ones when `visible_only=True`).
 ```python
-is_marked = table.is_cell_checked(0, "Photo")
+all_checked_ids = table.get_checked_ids()
+visible_checked_ids = table.get_checked_ids(visible_only=True)
 ```
 
-#### `.set_cell_checked(row_index: int, col_index: int | str, checked: bool, notify: bool = False, redraw: bool = True) -> None`
-Sets the checked state for a specific image cell's checkbox. No-ops on non-image columns.
+#### `.is_row_checked(row_index: int) -> bool`
+Returns whether the visible row at `row_index` is checked.
 ```python
-table.set_cell_checked(0, "Photo", True)
+is_marked = table.is_row_checked(0)
 ```
 
-#### `.clear_checked_cells(redraw: bool = True) -> None`
-Unchecks all image checkboxes across the table.
+#### `.set_row_checked(row_index: int, checked: bool, notify: bool = False, redraw: bool = True) -> None`
+Sets the checked state for a visible row (1 tick per record). Checking a row whose first visible image column cell is blank (`None` / `""`) is ignored.
 ```python
-table.clear_checked_cells()
+table.set_row_checked(0, True)
 ```
+
+#### `.clear_checked_rows(visible_only: bool = False, redraw: bool = True) -> None`
+Unchecks all rows (visible and hidden) by default. Pass `visible_only=True` to keep ticks on hidden rows.
+```python
+table.clear_checked_rows()
+table.clear_checked_rows(visible_only=True)
+```
+
+---
+
+### Filtering
+
+#### `.set_filter(predicate: Callable[[list[Any]], bool] | None) -> None`
+Sets or clears a live row filter without losing ticks, sort state, or custom cell text colors. Hidden rows lose selection immediately and are not re-selected when shown again.
+
+#### `.clear_filter() -> None`
+Clears both the custom filter function and the `checked_only` toggle.
+
+#### `.get_filter() -> Callable[[list[Any]], bool] | None`
+Returns the active filter function, or `None`.
+
+#### `.set_checked_only(enabled: bool) -> None`
+Turns the checked-only filter on or off (combines with any custom filter).
+
+#### `.get_checked_only() -> bool`
+Returns whether only checked rows are currently shown.
 
 ---
 
 ### Sorting
 
-#### `.sort_by(column_index: int, ascending: bool = True) -> None`
-Sorts the table by the specified column using zero-reshuffle index mapping. Raw data is never moved.
+#### `.sort_by(column_or_key: int | str | Callable[[list[Any]], Any], ascending: bool = True) -> None`
+Sorts the table by column index, header title (`"Salary"`), or a custom function (`lambda row: ...`). Header sort arrows (`▲` / `▼`) clear automatically when sorting by a custom function. Selected rows, selected cells, focus, and Shift anchor follow their moved records. Raises `IndexError` if a header title string is not found.
 ```python
-table.sort_by(0, ascending=True)  # Sort column 0 ascending (A-Z)
-table.sort_by(2, ascending=False)  # Sort column 2 descending (Z-A)
+table.sort_by(0, ascending=True)
+table.sort_by("Salary", ascending=False)
+table.sort_by(lambda row: len(row[1]), ascending=True)
 ```
 
 #### `.clear_sort() -> None`
-Resets the table back to its baseline insertion order (as long as a sort was not committed with `.commit_sort()`).
-```python
-table.clear_sort()
-```
+Restores baseline insertion order while keeping any active filter applied.
 
 #### `.commit_sort() -> None`
-Permanently writes the current visual sorted order into the baseline dataset (`cget("values")`) and resets the active sort state without altering any internal `row_id` identities (valid until deleted or replaced via `configure(values=...)`). Header sort arrows (▲ / ▼) are cleared, and `clear_sort()` can no longer restore the pre-commit order. Sorting remains enabled afterward. Positional `insert_row(index=...)` and interactive cell edits on the actively sorted column call this automatically.
-```python
-table.sort_by(1, ascending=True)  # Sort by column 1
-table.commit_sort()  # Commit this visual layout as the new baseline
-print(table.cget("values"))  # Baseline data matches committed visual order
-```
+Writes the current sort order into baseline storage for **all** records (including hidden ones), resets sort state, clears header sort arrows, and keeps any active filter turned on.
 
-#### `.get_sort_state() -> tuple[int | None, bool]`
-Returns the currently sorted column index and direction: `(col_index, is_ascending)`.
-```python
-col, is_asc = table.get_sort_state()
-print(f"Sorted on col {col}, Ascending: {is_asc}")
-```
+#### `.get_sort_state() -> tuple[int | Callable[[Any], Any] | None, bool]`
+Returns `(sorted_column_or_key, is_ascending)`.
 
 ---
 
@@ -614,6 +640,12 @@ table.bind("<F2>", lambda _e: table.edit_focused_cell())
 ---
 
 ## 4. Read-Only Properties
+
+#### `.visible_count -> int`
+Returns the number of rows currently visible after filtering.
+
+#### `.total_count -> int`
+Returns the total number of stored rows, including hidden ones.
 
 #### `.is_editing -> bool`
 Returns `True` if an in-place cell editor is currently active and open on screen (i.e. a user is actively typing in a cell), or `False` if no cell is being edited.

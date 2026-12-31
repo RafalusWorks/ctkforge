@@ -5,22 +5,33 @@ All notable changes to `ctkforge` are documented here.
 ## [Unreleased]
 
 ### Added
+- `CTkTable` & `CTkGallery`: Added an internal shared data engine (`src/ctkforge/data_store.py`) that holds original records, permanent record IDs, 1-tick-per-record checkmarks, live filtering + `checked_only` toggle + sorting, and change notifications. Connect the two views in one line with `data=table.cget("data")` or `data=gallery.cget("data")` so edits, deletions, ticks, filters, and sorting stay live-synced across both views with no extra class to learn.
+- `CTkTable` & `CTkGallery`: Added built-in live filtering (`filter`, `checked_only`, `set_filter()`, `clear_filter()`, `get_filter()`, `set_checked_only()`, `get_checked_only()`), `get_all()`, `visible_count`, `total_count`, and `get_checked_ids(visible_only=False)`.
+- `CTkGallery`: Added built-in sorting (`sort_by()`, `clear_sort()`, `commit_sort()`, `get_sort_state()`) and 2D tabular record support (`headers`, `image_column`, `label_column`), preserving checkmarks, permanent IDs, and deletions across sort and filter changes.
+- `CTkTable`: `sort_by()` now accepts column header names (e.g. `"Salary"`) and custom key functions (`lambda row: ...`) in addition to column indexes.
+- Added `examples/demo_shared_table_gallery.py` and `tests/test_datastore.py`.
 - `CTkGallery` & `CTkTable`: Added automatic background thumbnail loading using one shared pool of up to 4 daemon worker threads, with visible-first priority, automatic cancellation of scrolled-past queued work, and soft theme-matched loading placeholders while images decode.
 - `CTkGallery` & `CTkTable`: Added clean `destroy()` overrides that cancel pending scroll, resize, and UI flush timers and stop queued thumbnail work.
 - `CTkTable`: Added `deselect_cell(row_index, col_index, notify=True)` to match `deselect_row()`.
 - `CTkTable`: Bound `<Command-c>` and `<Command-a>` on macOS (`darwin`) alongside `<Control-c>` and `<Control-a>`.
 
 ### Changed
+- **Breaking:** `CTkTable` moved from per-cell `(row, col)` checkboxes to **1 checkbox per row** drawn in the upper-left corner of the first visible image column (no legacy aliases): `on_image_check(row_id, col, checked)` → `on_image_check(row_id, checked)`, `get_checked_cells()` → `get_checked_rows()`, `is_cell_checked(row, col)` → `is_row_checked(row)`, `set_cell_checked(row, col, ...)` → `set_row_checked(row, ...)`, and `clear_checked_cells(...)` → `clear_checked_rows(visible_only=False, ...)`.
+- **Breaking:** `CTkTable.get_display_row(row_id)` and `CTkGallery.get_item_index(item_id)` now return `None` (or `list[int | None]`) when a record is hidden by an active filter instead of raising `IndexError`; `insert_row()` and `insert_item()` return `int | None` (`None` when hidden immediately); `CTkTable.get_sort_state()` widens to `tuple[int | Callable[[Any], Any] | None, bool]`.
+- **Breaking (internal):** Removed `src/ctkforge/table/data_model.py` (`TableDataModel`) and `src/ctkforge/gallery/data_model.py` (`GalleryDataModel`) in favor of the internal shared engine (`src/ctkforge/data_store.py`).
+- `CTkTable` & `CTkGallery`: Passing both `data=` and `values=`/`items=` raises `ValueError`; passing a 1D photo gallery's `data` to `CTkTable` raises `ValueError`; calling `configure(values=...)` / `configure(items=...)` resets the shared data in place so sibling views update together.
+- Updated `examples/demo_gallery_basic.py`, `examples/demo_gallery_folder_browser.py`, and `examples/demo_table_image.py` to use built-in sorting, filtering, and row-level checkboxes.
 - **Breaking (internal):** `ctkforge.thumbnail_cache.ThumbnailCache.get_thumbnail()` is now **non-blocking only** (no legacy blocking wrapper). It returns a cached `PhotoImage` (or broken-image placeholder) immediately, or returns `None` while scheduling background decoding.
 - `CTkGallery` & `CTkTable`: Rapid scroll and resize events now group into roughly 60 redraws per second (~16 ms). While dragging a `CTkTable` column divider or resizing a viewport that changes image column widths, new thumbnail loads wait briefly (~100 ms) until the size settles.
 - `ThumbnailCache`: Trimmed wasted per-photo work by removing duplicate file-existence checks, rotating only photos that actually carry an EXIF orientation tag (in place), and shrinking with `Image.Resampling.BILINEAR` plus `reducing_gap` and JPEG `draft()`.
 - `CTkTable`: Cached default body and header `tkfont.Font` measuring objects in `StyleResolver` instead of recreating them on every redraw.
 - `examples/demo_gallery_folder_browser.py`: Removed the `image_cache_size=1024` override so the demo exercises the default `DEFAULT_IMAGE_CACHE_SIZE = 256`.
 - `CTkTable`: `select_row()` / `deselect_row()` now no-op outside `selection_target="row"`, and `select_cell()` / `deselect_cell()` now no-op outside `selection_target="cell"` (without firing `on_select`).
-- `CTkTable`: `set_cell_checked()` now no-ops on non-image columns instead of storing hidden checked state in memory.
 - `CTkTable`: `sort_key="int"` and `sort_key="float"` now extract the first numeric token via regex instead of concatenating all digits across the string (e.g. `"Item 10 v2"` now sorts as `10` instead of `102`).
 
 ### Fixed
+- `CTkTable`: Sorting now moves selected rows, selected cells, keyboard focus, and Shift-selection anchor with their records instead of leaving selection stuck on old display row numbers; filtering immediately drops hidden rows from selection without resurrecting them when un-hidden, while keeping ticks, sort state, and custom cell text colors intact.
+- `CTkTable`: `commit_sort()` now sorts all stored records (including rows hidden by an active filter) instead of dropping hidden rows.
 - `CTkTable`: `set_column_formatter()` now updates stored formatter rules so runtime changes persist across `configure(headers=...)`.
 - Docs: Synced `docs/table_user_guide.md` with `docs/table.md` and actual behavior (`header_sortable` reconfigure semantics, image callbacks in the Callback Identifier Reference, and mouse/Shift selection controls).
 

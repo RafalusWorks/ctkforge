@@ -12,6 +12,7 @@ from typing import Any
 
 import customtkinter as ctk
 
+from ctkforge.data_store import CTkDataStore
 from ctkforge.image_controls import (
     draw_image_action_icons,
     draw_image_checkbox,
@@ -30,7 +31,6 @@ from ctkforge.table.constants import (
     IMAGE_CHECKBOX_SIZE,
     IMAGE_LABEL_GAP,
 )
-from ctkforge.table.data_model import TableDataModel
 from ctkforge.table.selection_manager import SelectionManager
 from ctkforge.thumbnail_cache import (
     PRIORITY_OVERSCAN,
@@ -76,10 +76,8 @@ class TableRenderer:
         canvas.delete("all")
         if len(col_widths) == 0:
             return
-        header_w = canvas.winfo_width()
-        if header_w <= 1:
-            header_w = canvas_width
-
+        # Use canvas_width from the body canvas so a lagging header <Configure> never clips the bar.
+        header_w = canvas_width if canvas_width > 1 else canvas.winfo_width()
         total_content_right = col_offsets[-1] - scroll_x if col_offsets else 0
         content_right = max(0, min(header_w, int(total_content_right)))
         if content_right <= 0:
@@ -226,7 +224,7 @@ class TableRenderer:
     def render_body(
         self,
         canvas: tk.Canvas,
-        data_model: TableDataModel,
+        data_store: CTkDataStore,
         selection_manager: SelectionManager,
         col_widths: list[int],
         col_offsets: list[int],
@@ -270,13 +268,15 @@ class TableRenderer:
         visible_end_col: int | None = None,
         placeholder_bg_hex: str = "",
         defer_thumbnail_loads: bool = False,
+        get_cell_text_colors: Callable[[int], dict[int, Any] | None] | None = None,
+        checkbox_col: int | None = None,
     ) -> None:
         """Render rows and cells within the visible viewport."""
         canvas.delete("all")
         if thumbnail_cache is not None:
             thumbnail_cache.begin_frame()
         try:
-            if data_model.row_count == 0 or len(col_widths) == 0:
+            if data_store.visible_count == 0 or len(col_widths) == 0:
                 return
 
             resolved_body_font_obj = body_font_obj if body_font_obj is not None else tkfont.Font(font=body_font)
@@ -299,12 +299,11 @@ class TableRenderer:
                 # Horizontal divider line
                 canvas.create_line(0, y_bottom, canvas_width, y_bottom, fill=divider_color_hex)
 
-                storage_row = data_model.get_storage_index(r)
-                row_data = data_model.values[storage_row]
+                row_data = data_store.get_record_raw(r)
                 row_len = len(row_data)
-                row_id = data_model.get_row_id(r)
-                cell_colors = data_model.get_cell_text_colors_for_row_id(row_id)
-                checked_cols = data_model.get_checked_cells_for_row_id(row_id)
+                row_id = data_store.get_record_id(r)
+                cell_colors = get_cell_text_colors(row_id) if get_cell_text_colors is not None else None
+                is_row_checked = data_store.is_id_checked(row_id)
 
                 for v_col in range(start_col, min(end_col, num_visible)):
                     c = visible_cols[v_col] if visible_cols is not None else v_col
@@ -367,10 +366,10 @@ class TableRenderer:
                             column_alignments=column_alignments,
                             format_cell=format_cell,
                             thumbnail_cache=thumbnail_cache,
-                            show_checkbox=show_image_checkboxes,
+                            show_checkbox=bool(show_image_checkboxes and checkbox_col is not None and c == checkbox_col),
                             show_expand=show_image_expand,
                             show_remove=show_image_remove,
-                            is_checked=bool(checked_cols and c in checked_cols),
+                            is_checked=is_row_checked,
                             is_selected=is_selected,
                             cell_bg_hex=cell_bg,
                             icon_color_hex=divider_color_hex,

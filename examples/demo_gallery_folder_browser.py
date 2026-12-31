@@ -4,7 +4,7 @@ Demonstrates:
   - Picking a local folder with a native dialog and optionally scanning subfolders.
   - Auto-reflowing Windows Explorer-style grid spacing when resizing the window.
   - Dynamic label switching with set_formatter() without reloading cached thumbnails.
-  - Host-side sorting (Default / A-Z / Z-A) passed back into configure(items=...).
+  - Built-in sorting (Default / A-Z / Z-A) that keeps checkmarks, selection, and deletions intact.
   - Checkboxes, modal expand preview, card removal, double-click callback, and Light/Dark mode toggle.
 
 Author: Rafalus
@@ -46,15 +46,6 @@ def _scan_photos(folder: Path, *, include_subfolders: bool) -> list[Path]:
     return found
 
 
-def _sort_key_for_item(item: Any) -> tuple[int, str]:
-    """Sort photo cards by their label or filename while keeping blank tiles at the end."""
-    path, explicit_label = parse_image_cell(item)
-    if path is None:
-        return (1, "")
-    name = explicit_label if explicit_label else Path(path).name
-    return (0, name.lower())
-
-
 def main() -> None:
     """Launch the interactive folder-browser CTkGallery demo window."""
     # --- 1. Window & State ---
@@ -66,7 +57,6 @@ def main() -> None:
 
     state: dict[str, Any] = {
         "folder": None,
-        "original_items": [],
         "preview_image": None,
     }
     include_subfolders_var = ctk.BooleanVar(value=False)
@@ -77,10 +67,12 @@ def main() -> None:
     # All functions triggered by top bar controls, card actions, and window close.
     def _refresh_status(note: str = "") -> None:
         """Update the bottom status bar with card and checked counts."""
-        total = len(gallery.get())
-        checked = len(gallery.get_checked_items())
+        visible = gallery.visible_count
+        total = gallery.total_count
+        checked = len(gallery.get_checked_ids())
+        count_text = f"{visible}" if visible == total else f"{visible} / {total}"
         prefix = f"{note} — " if note else ""
-        status_var.set(f"{prefix}Cards: {total} | Checked: {checked}")
+        status_var.set(f"{prefix}Cards: {count_text} | Checked: {checked}")
 
     def _on_check(_item_id: int, _checked: bool) -> None:
         """Refresh the checked count after toggling a card checkbox."""
@@ -97,7 +89,10 @@ def main() -> None:
         if not items:
             return
 
-        current = {"index": gallery.get_item_index(item_id), "image": None}
+        start_index = gallery.get_item_index(item_id)
+        if start_index is None:
+            return
+        current = {"index": start_index, "image": None}
 
         dialog = ctk.CTkToplevel(app)
         dialog.geometry("820x500")
@@ -185,6 +180,8 @@ def main() -> None:
     def _on_remove(item_id: int) -> None:
         """Delete the clicked card using its internal item ID."""
         display_idx = gallery.get_item_index(item_id)
+        if display_idx is None:
+            return
         gallery.delete_items(display_idx)
         _refresh_status(f"Removed item_id={item_id}")
 
@@ -240,17 +237,13 @@ def main() -> None:
             return
 
         state["folder"] = folder
-        state["original_items"] = list(photos)
         folder_label_var.set(str(folder))
         _clear_preview("Select a card")
 
+        gallery.configure(items=photos)
         choice = sort_mode.get()
-        if choice == "Default":
-            items_to_show = list(photos)
-        else:
-            items_to_show = sorted(photos, key=_sort_key_for_item, reverse=(choice == "Z-A"))
-
-        gallery.configure(items=items_to_show)
+        if choice in ("A-Z", "Z-A"):
+            gallery.sort_by(ascending=(choice == "A-Z"))
         if not photos:
             scope = "folder and subfolders" if include_sub else "folder"
             status_var.set(f"No JPEG or PNG photos found in {scope} — Cards: 0 | Checked: 0")
@@ -283,18 +276,14 @@ def main() -> None:
             gallery.set_formatter(lambda _p: "")
 
     def _on_sort_mode_changed(choice: str) -> None:
-        """Demonstrate host-side sorting by ordering items and passing them back to CTkGallery."""
-        current = gallery.get()
-        if not current:
+        """Sort cards using built-in sorting so checkmarks and deletions stay intact."""
+        if gallery.total_count == 0:
             return
         if choice == "Default":
-            gallery.configure(items=state["original_items"])
-            _clear_preview("Select a card")
+            gallery.clear_sort()
             _refresh_status("Restored default order")
             return
-        sorted_items = sorted(current, key=_sort_key_for_item, reverse=(choice == "Z-A"))
-        gallery.configure(items=sorted_items)
-        _clear_preview("Select a card")
+        gallery.sort_by(ascending=(choice == "A-Z"))
         _refresh_status(f"Sorted {choice}")
 
     def on_closing() -> None:

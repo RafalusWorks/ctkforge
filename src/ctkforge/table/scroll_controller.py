@@ -8,6 +8,7 @@ from typing import Any, Final
 
 import customtkinter as ctk
 
+from ctkforge.data_store import CTkDataStore
 from ctkforge.geometry import scale
 from ctkforge.table.column_layout import ColumnLayoutManager
 from ctkforge.table.constants import (
@@ -15,7 +16,6 @@ from ctkforge.table.constants import (
     MOUSEWHEEL_BASE_DELTA,
     MOUSEWHEEL_STEP_ROWS,
 )
-from ctkforge.table.data_model import TableDataModel
 
 __all__ = ["ScrollController"]
 
@@ -33,7 +33,7 @@ class ScrollController:
         header_canvas: tk.Canvas,
         v_scrollbar: ctk.CTkScrollbar,
         h_scrollbar: ctk.CTkScrollbar,
-        data_model: TableDataModel,
+        data_store: CTkDataStore,
         layout_mgr: ColumnLayoutManager,
         *,
         get_row_height: Callable[[], int],
@@ -61,7 +61,7 @@ class ScrollController:
         self._header_canvas = header_canvas
         self._v_scrollbar = v_scrollbar
         self._h_scrollbar = h_scrollbar
-        self._data_model = data_model
+        self._data_store = data_store
         self._layout_mgr = layout_mgr
         self._get_row_height = get_row_height
         self._commit_edit = commit_edit
@@ -73,6 +73,10 @@ class ScrollController:
         self._redraw_after_id: str | None = None
         self._last_redraw_time: float = 0.0
         self._pending_resize: bool = False
+
+    def set_data_store(self, data_store: CTkDataStore) -> None:
+        """Swap the backing data store used to compute scrollable height."""
+        self._data_store = data_store
 
     @property
     def scroll_x(self) -> float:
@@ -90,6 +94,7 @@ class ScrollController:
         self._h_scrollbar.configure(command=self.on_h_scrollbar_command)
 
         self._table_canvas.bind("<Configure>", self._on_canvas_configure)
+        self._header_canvas.bind("<Configure>", self._on_canvas_configure)
         for canvas in (self._table_canvas, self._header_canvas):
             canvas.bind("<MouseWheel>", self._on_mousewheel_v)
             canvas.bind("<Shift-MouseWheel>", self._on_mousewheel_h)
@@ -126,8 +131,8 @@ class ScrollController:
         if canvas_width <= 1 or canvas_height <= 1:
             return
 
-        if row is not None and self._data_model.row_count > 0:
-            target_r = max(0, min(self._data_model.row_count - 1, row))
+        if row is not None and self._data_store.visible_count > 0:
+            target_r = max(0, min(self._data_store.visible_count - 1, row))
             row_height = self._get_row_height()
             target_y_top = target_r * row_height
             target_y_bottom = target_y_top + row_height
@@ -197,11 +202,11 @@ class ScrollController:
 
     def on_v_scrollbar_command(self, action: str, *args: Any) -> None:
         """Move the view when the vertical scrollbar is dragged or clicked."""
-        if self._data_model.row_count == 0:
+        if self._data_store.visible_count == 0:
             return
         self._commit_edit()
         row_height = self._get_row_height()
-        total_height = self._data_model.row_count * row_height
+        total_height = self._data_store.visible_count * row_height
 
         if action == "moveto" and args:
             fraction = float(args[0])
@@ -240,7 +245,7 @@ class ScrollController:
 
     def _on_mousewheel_v(self, event: Any) -> None:
         """Scroll up or down when the mouse wheel turns."""
-        if self._data_model.row_count == 0:
+        if self._data_store.visible_count == 0:
             return
         delta = -int((event.delta / MOUSEWHEEL_BASE_DELTA) * self._get_row_height() * MOUSEWHEEL_STEP_ROWS)
         self._scroll_y_by(delta)
@@ -261,7 +266,7 @@ class ScrollController:
 
     def _get_max_scroll_y(self) -> float:
         """Calculate the furthest distance in pixels the table can scroll down."""
-        total_height = self._data_model.row_count * self._get_row_height()
+        total_height = self._data_store.visible_count * self._get_row_height()
         return max(0.0, float(total_height - self._table_canvas.winfo_height()))
 
     def _get_max_scroll_x(self) -> float:

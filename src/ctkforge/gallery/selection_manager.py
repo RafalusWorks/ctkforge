@@ -1,5 +1,6 @@
 """Tracks selected gallery items, focus position, and Shift-click range anchors."""
 
+from collections.abc import Sequence
 from typing import Literal
 
 __all__ = ["GallerySelectionManager"]
@@ -110,6 +111,48 @@ class GallerySelectionManager:
         if self._mode != "multiple":
             return
         self._selected_items = set(range(total_items))
+
+    def remap_items(
+        self,
+        old_view_ids: Sequence[int],
+        new_view_ids: Sequence[int],
+        *,
+        snap_removed_focus: bool = False,
+    ) -> bool:
+        """Remap selected items, focus, and anchor by permanent item ID.
+
+        Returns True when the visible selection indexes changed.
+        """
+        new_id_to_pos = {rid: idx for idx, rid in enumerate(new_view_ids)}
+
+        def _map_index(old_index: int) -> int | None:
+            if 0 <= old_index < len(old_view_ids):
+                return new_id_to_pos.get(old_view_ids[old_index])
+            return None
+
+        old_items = self._selected_items
+        new_items = {mapped for idx in old_items if (mapped := _map_index(idx)) is not None}
+        self._selected_items = new_items
+
+        if self._focused_item is not None:
+            mapped_focus = _map_index(self._focused_item)
+            if mapped_focus is not None:
+                self._focused_item = mapped_focus
+            elif snap_removed_focus and new_view_ids:
+                self._focused_item = min(self._focused_item, len(new_view_ids) - 1)
+            else:
+                self._focused_item = None
+
+        if self._anchor_item is not None:
+            mapped_anchor = _map_index(self._anchor_item)
+            if mapped_anchor is not None:
+                self._anchor_item = mapped_anchor
+            elif snap_removed_focus and new_view_ids:
+                self._anchor_item = min(self._anchor_item, len(new_view_ids) - 1)
+            else:
+                self._anchor_item = None
+
+        return new_items != old_items
 
     def adjust_indexes_after_insert(self, insert_pos: int) -> None:
         """Shift selected, focused, and anchor positions forward after an insertion."""

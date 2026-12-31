@@ -1065,8 +1065,8 @@ def test_named_header_keys_scoped_attributes() -> None:
     assert text_colors[3] == "#2ecc71"
 
     # Verify sort_key resolved "ID" -> 0, "Salary" -> 3
-    assert table._data_model._sort_key_cols[0] == "int"
-    assert table._data_model._sort_key_cols[3] == "int"
+    assert table._data_store._sort_key_cols[0] == "int"
+    assert table._data_store._sort_key_cols[3] == "int"
 
     # Verify header_alignment resolved "ID" -> 0, "Salary" -> 3
     h_align = table._style.get_header_alignments()
@@ -1405,16 +1405,16 @@ def test_individual_cell_text_colors() -> None:
         table.set_cell_text_color(0, "Status", "red")
         row_id_0 = table.get_row_id(0)
         assert isinstance(row_id_0, int)
-        assert row_id_0 in table._data_model._cell_text_colors
+        assert row_id_0 in table._cell_text_colors
         table.delete_rows(0)
         root.update()
-        assert row_id_0 not in table._data_model._cell_text_colors
+        assert row_id_0 not in table._cell_text_colors
 
         # Resetting values clears all colors
         table.set_cell_text_color(0, "Status", "orange")
         table.configure(values=[[1, "Test", "Active"]])
         root.update()
-        assert len(table._data_model._cell_text_colors) == 0
+        assert len(table._cell_text_colors) == 0
 
         print("test_individual_cell_text_colors: PASSED", flush=True)
     finally:
@@ -1947,7 +1947,7 @@ def test_image_checkboxes_hit_testing_and_state(tmp_path: Path) -> None:
         row_height=120,
         image_checkboxes=False,
         on_select=lambda items: select_events.append(items),
-        on_image_check=lambda row_id, col, checked: check_events.append((row_id, col, checked)),
+        on_image_check=lambda row_id, checked: check_events.append((row_id, checked)),
         on_cell_double_click=lambda row_id, col: dbl_events.append((row_id, col)),
     )
     try:
@@ -1989,30 +1989,30 @@ def test_image_checkboxes_hit_testing_and_state(tmp_path: Path) -> None:
         # Clicking checkbox toggles state without changing selection or firing command
         row_id_0 = table.get_row_id(0)
         table._on_body_click(_Evt(box_cx, box_cy))
-        assert table.is_cell_checked(0, "Photo")
+        assert table.is_row_checked(0)
         assert table.get_selected_rows() == []
         assert select_events == []
-        assert check_events == [(row_id_0, 0, True)]
+        assert check_events == [(row_id_0, True)]
         assert len(canvas.find_withtag("image_checkbox_mark")) == 1
 
         # Missing image row also supports checking
         row_id_2 = table.get_row_id(2)
         table._on_body_click(_Evt(box_cx, 2 * scaled_row + box_cy))
-        assert table.is_cell_checked(2, 0)
-        assert check_events[-1] == (row_id_2, 0, True)
+        assert table.is_row_checked(2)
+        assert check_events[-1] == (row_id_2, True)
 
         # Clicking checkbox works even when selection_mode is "none"
         table.configure(selection_mode="none")
         table._on_body_click(_Evt(box_cx, 2 * scaled_row + box_cy))
-        assert not table.is_cell_checked(2, 0)
+        assert not table.is_row_checked(2)
         table._on_body_click(_Evt(box_cx, 2 * scaled_row + box_cy))
-        assert table.is_cell_checked(2, 0)
+        assert table.is_row_checked(2)
         table.configure(selection_mode="single")
 
         # Clicking thumbnail center selects row and does not toggle checkbox
         table._on_body_click(_Evt(80, 1 * scaled_row + 65))
         assert table.get_selected_rows() == [1]
-        assert not table.is_cell_checked(1, 0)
+        assert not table.is_row_checked(1)
         assert len(select_events) == 1
 
         # Double-clicking checkbox is ignored; double-clicking thumbnail fires callback
@@ -2024,23 +2024,23 @@ def test_image_checkboxes_hit_testing_and_state(tmp_path: Path) -> None:
         # Checkmarks follow permanent row_id across sorting
         table.sort_by(0, ascending=True)  # None, a_img, b_img, missing
         root.update()
-        assert table.get_checked_cells() == [(2, 0), (3, 0)]
-        assert table.is_cell_checked(2, "Photo")
-        assert table.is_cell_checked(3, "Photo")
+        assert table.get_checked_rows() == [2, 3]
+        assert table.is_row_checked(2)
+        assert table.is_row_checked(3)
 
         # Programmatic setter & clear helpers
-        table.set_cell_checked(1, "Photo", True)
-        assert table.get_checked_cells() == [(1, 0), (2, 0), (3, 0)]
+        table.set_row_checked(1, True)
+        assert table.get_checked_rows() == [1, 2, 3]
         table.delete_rows(2)
         root.update()
-        assert table.get_checked_cells() == [(1, 0), (2, 0)]
-        table.clear_checked_cells()
-        assert table.get_checked_cells() == []
+        assert table.get_checked_rows() == [1, 2]
+        table.clear_checked_rows()
+        assert table.get_checked_rows() == []
 
-        # Replacing values clears all checked cells
-        table.set_cell_checked(1, 0, True)
+        # Replacing values clears all checked rows
+        table.set_row_checked(1, True)
         table.configure(values=[[p_a, "fresh"]])
-        assert table.get_checked_cells() == []
+        assert table.get_checked_rows() == []
     finally:
         table.destroy()
         root.destroy()
@@ -2087,7 +2087,7 @@ def test_image_action_icons_hit_testing_and_callbacks(tmp_path: Path) -> None:
         image_expand_button=False,
         image_remove_button=False,
         on_select=lambda items: select_events.append(items),
-        on_image_check=lambda row_id, col, checked: check_events.append((row_id, col, checked)),
+        on_image_check=lambda row_id, checked: check_events.append((row_id, checked)),
         on_image_expand=lambda row_id, col: expand_events.append((row_id, col)),
         on_image_remove=lambda row_id, col: remove_events.append((row_id, col)),
         on_cell_double_click=lambda row_id, col: dbl_events.append((row_id, col)),
@@ -2283,7 +2283,7 @@ def test_rough_edge_fixes_formatters_selection_checks_sort_and_macos() -> None:
         selection_target="row",
         selection_mode="multiple",
         on_select=lambda items: events.append(items),
-        on_image_check=lambda row_id, col, checked: check_events.append((row_id, col, checked)),
+        on_image_check=lambda row_id, checked: check_events.append((row_id, checked)),
         sort_key={"ID": "int", "Price": "float"},
         formatters={"default": lambda v: f"<{v}>"},
     )
@@ -2340,15 +2340,11 @@ def test_rough_edge_fixes_formatters_selection_checks_sort_and_macos() -> None:
         assert "<Command-a>" in bound_sequences
         assert "<Command-c>" in bound_sequences
 
-        # 4. set_cell_checked() is a no-op on non-image columns
+        # 4. Row-level checking notifies with (row_id, checked)
         check_events.clear()
-        table.set_cell_checked(0, "Label", True, notify=True)
-        assert table.get_checked_cells() == []
-        assert check_events == []
-
-        table.set_cell_checked(0, "Photo", True, notify=True)
-        assert table.get_checked_cells() == [(0, 3)]
-        assert len(check_events) == 1
+        table.set_row_checked(0, True, notify=True)
+        assert table.get_checked_rows() == [0]
+        assert check_events == [(table.get_row_id(0), True)]
 
         # 5. Regex numeric sort extraction (no digit gluing)
         table.sort_by(0, ascending=True)
@@ -2506,6 +2502,258 @@ def test_table_image_placeholder_scroll_coalesce_and_destroy_mid_load(
         gate.set()
         if table.winfo_exists():
             table.destroy()
+        root.destroy()
+
+
+def test_table_filter_selection_remap_and_colors(tmp_path: Path) -> None:
+    """Filtering keeps ticks, sort state, and cell text colors; selection follows sort and drops hidden rows."""
+    p_a = tmp_path / "a.png"
+    p_b = tmp_path / "b.png"
+    Image.new("RGB", (60, 40), (20, 120, 220)).save(p_a)
+    Image.new("RGB", (60, 40), (220, 120, 20)).save(p_b)
+
+    root = ctk.CTk()
+    root.geometry("700x420+9999+9999")
+    root.deiconify()
+    select_events: list[Any] = []
+    table = CTkTable(
+        root,
+        headers=["Photo", "Name", "Score"],
+        values=[
+            [p_a, "Charlie", 30],
+            [p_b, "Alice", 10],
+            [None, "Blank", 20],
+        ],
+        column_types={"Photo": "image"},
+        selection_mode="multiple",
+        image_checkboxes=True,
+        sort_key={"Score": "int"},
+        on_select=select_events.append,
+    )
+    try:
+        table.pack(fill="both", expand=True)
+        root.update()
+
+        table.set_row_checked(0, True)  # Charlie (id 0)
+        table.set_cell_text_color(0, "Name", "#ff0000")
+        table.select_row(0)
+        table.select_row(1)
+        select_events.clear()
+
+        # Selection follows moved rows on sort
+        table.sort_by("Score", ascending=True)  # Alice(10), Blank(20), Charlie(30)
+        assert table.get_selected_rows() == [0, 2]
+        assert table.get_cell_text_color(2, "Name") == "#ff0000"
+        assert table.get_checked_rows() == [2]
+        assert select_events[-1] == [0, 2]
+
+        # Header-name and callable sorting
+        table.sort_by(lambda row: len(row[1]), ascending=True)
+        assert "▲" not in table.get_displayed_header("Score")
+        assert "▼" not in table.get_displayed_header("Score")
+
+        # Restore Score sort, then filter out Charlie -> loses selection, keeps tick & color
+        table.sort_by("Score", ascending=True)
+        select_events.clear()
+        table.set_filter(lambda row: row[2] < 30)
+        assert table.visible_count == 2
+        assert table.total_count == 3
+        assert table.get_display_row(0) is None
+        assert table.get_row_by_id(0)[1] == "Charlie"
+        assert table.get_selected_rows() == [0]  # Alice stayed selected
+        assert select_events[-1] == [0]
+
+        # Un-filtering puts Charlie back sorted, keeps tick & color, does NOT resurrect selection
+        table.clear_filter()
+        assert table.get_selected_rows() == [0]
+        assert table.get_checked_rows() == [2]
+        assert table.get_cell_text_color(2, "Name") == "#ff0000"
+
+        # Insert hidden row returns None
+        assert table.insert_row(values=[p_a, "Hidden", 5]) == 0
+        table.set_filter(lambda row: row[2] >= 20)
+        assert table.insert_row(values=[p_a, "TooLow", 1]) is None
+
+        # Updating cell to hide the row immediately removes it from visible view
+        table.clear_filter()
+        table.set_filter(lambda row: row[2] >= 20)
+        target_id = table.get_row_id(0)
+        table.update_cell(0, "Score", 5)
+        assert table.get_display_row(target_id) is None
+
+        # Per-cell colors prune on delete
+        table.clear_filter()
+        charlie_disp = table.get_display_row(0)
+        assert charlie_disp is not None
+        table.delete_rows(charlie_disp)
+        assert 0 not in table._cell_text_colors
+    finally:
+        table.destroy()
+        root.destroy()
+
+
+def test_table_multi_image_columns_single_checkbox(tmp_path: Path) -> None:
+    """Only the first visible image column draws and hit-tests the row checkbox."""
+    p_a = tmp_path / "a.png"
+    p_b = tmp_path / "b.png"
+    Image.new("RGB", (60, 40), (40, 120, 220)).save(p_a)
+    Image.new("RGB", (60, 40), (220, 120, 40)).save(p_b)
+
+    root = ctk.CTk()
+    root.geometry("700x360+9999+9999")
+    root.deiconify()
+    table = CTkTable(
+        root,
+        headers=["Name", "Primary", "Secondary"],
+        values=[[f"Row {i}", p_a, p_b] for i in range(2)],
+        column_types={"Primary": "image", "Secondary": "image"},
+        column_widths={"Name": 100, "Primary": 140, "Secondary": 140},
+        row_height=110,
+        image_checkboxes=True,
+    )
+    try:
+        table.pack(fill="both", expand=True)
+        root.update()
+
+        boxes = table._table_canvas.find_withtag("image_checkbox")
+        assert len(boxes) == 2  # One checkbox per row, NOT two per row
+        assert table._get_first_visible_image_column() == 1
+
+        # Hiding Primary moves the checkbox cleanly onto Secondary
+        table.configure(show_columns={"Primary": False})
+        root.update()
+        assert table._get_first_visible_image_column() == 2
+        boxes = table._table_canvas.find_withtag("image_checkbox")
+        assert len(boxes) == 2
+
+        # Clearing the first visible image column clears the row's checkmark
+        table.set_row_checked(0, True)
+        assert table.is_row_checked(0) is True
+        table.update_cell(0, "Secondary", None)
+        assert table.is_row_checked(0) is False
+    finally:
+        table.destroy()
+        root.destroy()
+
+
+def test_table_data_store_exclusivity_and_reset_in_place() -> None:
+    """CTkTable rejects data+values together and resets a shared store in place on configure(values=...)."""
+    from ctkforge.data_store import CTkDataStore
+
+    root = ctk.CTk()
+    root.geometry("500x300+9999+9999")
+    store = CTkDataStore([["a", 1], ["b", 2]], headers=["Name", "N"])
+
+    with pytest.raises(ValueError, match="Cannot pass both"):
+        CTkTable(root, data=store, values=[["x", 9]])
+
+    table = CTkTable(root, data=store)
+    try:
+        with pytest.raises(ValueError, match="Cannot pass both"):
+            table.configure(data=store, values=[["x", 9]])
+
+        table.configure(values=[["only", 42]])
+        assert table.cget("data") is store
+        assert store.get_all() == [["only", 42]]
+    finally:
+        table.destroy()
+        root.destroy()
+
+
+def test_gallery_to_table_linking_and_1d_guard(tmp_path) -> None:
+    """CTkTable links cleanly to a 2D CTkGallery and rejects a plain 1D photo gallery."""
+    from PIL import Image
+
+    from ctkforge import CTkGallery
+
+    photo_a = tmp_path / "alpha.png"
+    photo_b = tmp_path / "beta.png"
+    Image.new("RGB", (24, 24), (200, 50, 50)).save(photo_a)
+    Image.new("RGB", (24, 24), (50, 120, 220)).save(photo_b)
+
+    root = ctk.CTk()
+    root.geometry("700x400+9999+9999")
+    gallery_1d = CTkGallery(root, items=[photo_a, photo_b])
+    gallery_2d = CTkGallery(
+        root,
+        headers=["Photo", "Name", "Score"],
+        items=[[photo_b, "Beta", 20], [photo_a, "Alpha", 10]],
+        image_column="Photo",
+        label_column="Name",
+        checkboxes=True,
+    )
+    table: CTkTable | None = None
+    try:
+        with pytest.raises(ValueError, match="multi-column"):
+            CTkTable(root, data=gallery_1d.cget("data"))
+
+        table = CTkTable(
+            root,
+            data=gallery_2d.cget("data"),
+            column_types={"Photo": "image"},
+            sort_key={"Score": "int"},
+            image_checkboxes=True,
+        )
+        assert table.cget("headers") == ["Photo", "Name", "Score"]
+        assert table.total_count == 2
+
+        # Rejecting a 1D gallery via configure(data=...) leaves existing table data intact
+        with pytest.raises(ValueError, match="multi-column"):
+            table.configure(data=gallery_1d.cget("data"))
+        assert table.total_count == 2
+        assert table.get_cell(0, "Name") == "Beta"
+
+        # Live sync works both ways: tick & edit in table/gallery, filter & sort together
+        gallery_2d.set_item_checked(1, True)
+        assert table.is_row_checked(1) is True
+
+        table.update_cell(0, "Name", "Beta Edited")
+        assert gallery_2d.get_displayed_label(0) == "Beta Edited"
+
+        table.sort_by("Score", ascending=True)
+        assert [gallery_2d.get_displayed_label(i) for i in range(2)] == ["Alpha", "Beta Edited"]
+        assert gallery_2d.get_checked_items() == [0]
+
+        gallery_2d.set_checked_only(True)
+        assert table.visible_count == 1
+        assert table.get_cell(0, "Name") == "Alpha"
+    finally:
+        if table is not None:
+            table.destroy()
+        gallery_2d.destroy()
+        gallery_1d.destroy()
+        root.destroy()
+
+
+def test_header_width_ignores_stale_header_canvas_width_and_binds_configure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Header stretches to the body width even when header_canvas.winfo_width() lags behind."""
+    root = ctk.CTk()
+    root.geometry("760x320+9999+9999")
+    table = CTkTable(
+        root,
+        headers=["A", "B", "Fill"],
+        values=[["1", "2", "wide value"]],
+        column_widths={"A": 80, "B": 80, "Fill": "fill"},
+    )
+    table.pack(fill="both", expand=True)
+    try:
+        root.update_idletasks()
+        root.update()
+
+        assert table._header_canvas.bind("<Configure>")
+
+        body_w = table._table_canvas.winfo_width()
+        stale_w = max(10, body_w // 2)
+        monkeypatch.setattr(table._header_canvas, "winfo_width", lambda: stale_w)
+
+        table._redraw_header()
+        bbox = table._header_canvas.bbox("all")
+        assert bbox is not None
+        assert bbox[2] >= body_w
+    finally:
+        table.destroy()
         root.destroy()
 
 

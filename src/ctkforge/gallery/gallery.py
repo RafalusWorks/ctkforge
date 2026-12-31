@@ -11,6 +11,7 @@ from typing import Any, Final, Literal, overload, override
 
 import customtkinter as ctk
 
+from ctkforge.data_store import CTkDataStore, StoreChangeEvent, default_1d_image_sort_key
 from ctkforge.gallery.canvas_renderer import GalleryRenderer
 from ctkforge.gallery.constants import (
     DEFAULT_BORDER_SPACING,
@@ -25,7 +26,6 @@ from ctkforge.gallery.constants import (
     TK_CONTROL_MASK,
     TK_SHIFT_MASK,
 )
-from ctkforge.gallery.data_model import GalleryDataModel
 from ctkforge.gallery.keyboard_router import GalleryKeyboardRouter
 from ctkforge.gallery.layout import GalleryLayout, GridMetrics
 from ctkforge.gallery.scroll_controller import GalleryScrollController
@@ -49,7 +49,13 @@ __all__ = ["CTkGallery"]
 
 _REDRAW_OPTIONS: Final[frozenset[str]] = frozenset(
     {
+        "data",
         "items",
+        "headers",
+        "image_column",
+        "label_column",
+        "filter",
+        "checked_only",
         "card_width",
         "card_height",
         "card_gap",
@@ -60,6 +66,16 @@ _REDRAW_OPTIONS: Final[frozenset[str]] = frozenset(
         "remove_button",
         "formatter",
     }
+)
+
+_LABEL_FORMAT_ERRORS: Final[tuple[type[Exception], ...]] = (
+    OSError,
+    ValueError,
+    TypeError,
+    KeyError,
+    IndexError,
+    AttributeError,
+    ZeroDivisionError,
 )
 
 _REGRID_OPTIONS: Final[frozenset[str]] = frozenset({"border_spacing"})
@@ -81,6 +97,12 @@ class CTkGallery(ctk.CTkFrame):
         border_color: str | tuple[str, str] | None = None,
         # Dataset & Card Layout
         items: Sequence[Any] | None = None,
+        data: CTkDataStore | None = None,
+        headers: Sequence[str] | None = None,
+        image_column: int | str | None = None,
+        label_column: int | str | None = None,
+        filter: Callable[[Any], bool] | None = None,
+        checked_only: bool = False,
         card_width: int = DEFAULT_CARD_WIDTH,
         card_height: int = DEFAULT_CARD_HEIGHT,
         card_gap: int = DEFAULT_CARD_GAP,
@@ -108,6 +130,9 @@ class CTkGallery(ctk.CTkFrame):
         **kwargs: Any,
     ) -> None:
         """Create an auto-reflowing virtualized gallery widget with thumbnails and top-strip controls."""
+        if data is not None and items is not None:
+            raise ValueError("Cannot pass both 'data' and 'items' to CTkGallery")
+
         theme = ctk.ThemeManager.theme
         resolved_corner_radius = theme["CTkFrame"]["corner_radius"] if corner_radius is None else corner_radius
         resolved_border_width = theme["CTkFrame"]["border_width"] if border_width is None else border_width
@@ -132,6 +157,11 @@ class CTkGallery(ctk.CTkFrame):
         self._hovered_index: int | None = None
         self._active_cursor: str = ""
         self._destroyed: bool = False
+        self._in_configure: bool = False
+        self._configure_needs_redraw: bool = False
+        self._image_column: int | str | None = image_column
+        self._label_column: int | str | None = label_column
+        self._headers: list[str] | None = [str(h) for h in headers] if headers is not None else None
 
         super().__init__(
             master,
@@ -144,7 +174,26 @@ class CTkGallery(ctk.CTkFrame):
             **kwargs,
         )
 
-        self._data_model = GalleryDataModel(items=items)
+        if data is not None:
+            self._data_store: CTkDataStore = data
+            if headers is not None:
+                self._data_store.set_headers(self._headers, source=self)
+            elif data.headers is not None:
+                self._headers = data.headers
+            if filter is not None:
+                self._data_store.set_filter(filter, source=self)
+            if checked_only:
+                self._data_store.set_checked_only(True, source=self)
+        else:
+            is_tabular = image_column is not None or headers is not None
+            self._data_store = CTkDataStore(
+                records=items,
+                headers=self._headers,
+                filter=filter,
+                checked_only=checked_only,
+                is_tabular=is_tabular,
+            )
+        self._attach_store_hooks(self._data_store)
         self._selection_manager = GallerySelectionManager(mode=selection_mode)
         self._renderer = GalleryRenderer()
         self._style = GalleryStyleResolver(
@@ -173,13 +222,13 @@ class CTkGallery(ctk.CTkFrame):
             self._canvas,
             self._v_scrollbar,
             get_metrics=self._get_metrics,
-            get_item_count=lambda: self._data_model.item_count,
+            get_item_count=lambda: self._data_store.visible_count,
             redraw=self._redraw,
             on_viewport_resized=self._redraw,
         )
         self._keyboard_router = GalleryKeyboardRouter(
             self._selection_manager,
-            get_item_count=lambda: self._data_model.item_count,
+            get_item_count=lambda: self._data_store.visible_count,
             get_metrics=self._get_metrics,
             get_page_row_count=self._scroll_controller.get_page_row_count,
             scroll_to=self._scroll_controller.scroll_to,
@@ -252,6 +301,170 @@ class CTkGallery(ctk.CTkFrame):
         self._redraw()
 
     # -------------------------------------------------------------------------
+    # Data Store Sync & 1D / 2D Record Mapping
+    # -------------------------------------------------------------------------
+
+    def _attach_store_hooks(self, store: CTkDataStore) -> None:
+        """Subscribe to store change events and register the gallery image-column check."""
+        store.register_image_column_predicate(self._is_gallery_image_column)
+        store.subscribe(self._on_store_change)
+
+    def _detach_store_hooks(self, store: CTkDataStore) -> None:
+        """Unsubscribe from store change events and remove the image-column check."""
+        store.unsubscribe(self._on_store_change)
+        store.unregister_image_column_predicate(self._is_gallery_image_column)
+
+    def _is_tabular_mode(self) -> bool:
+        """Return True when gallery cards read rows from a 2D dataset."""
+        return self._image_column is not None or self._data_store.is_tabular
+
+    def _resolve_col_index(self, col: int | str | None) -> int | None:
+        """Translate a column index or header title using gallery or store headers."""
+        if col is None:
+            return None
+        if isinstance(col, int) and not isinstance(col, bool):
+            return col if col >= 0 else None
+        if isinstance(col, str):
+            active_headers = self._headers if self._headers is not None else self._data_store.headers
+            if active_headers is not None and col in active_headers:
+                return active_headers.index(col)
+            try:
+                idx = int(col)
+            except ValueError:
+                return None
+            return idx if idx >= 0 else None
+        return None
+
+    def _get_effective_image_col(self) -> int | None:
+        """Return the column index supplying card photos in 2D mode (defaults to 0)."""
+        if not self._is_tabular_mode():
+            return None
+        if self._image_column is None:
+            return 0
+        return self._resolve_col_index(self._image_column)
+
+    def _is_gallery_image_column(self, col: int) -> bool:
+        """Return True when col is the active image column in 2D gallery mode."""
+        return self._is_tabular_mode() and col == self._get_effective_image_col()
+
+    def _extract_image_cell(self, record: Any) -> Any:
+        """Extract the raw image cell value from either a 1D item or a 2D row record."""
+        if not self._is_tabular_mode():
+            return record
+        img_col = self._get_effective_image_col()
+        if img_col is None or not isinstance(record, (list, tuple)) or img_col >= len(record):
+            return None
+        return record[img_col]
+
+    def _resolve_card_label(self, record: Any) -> str:
+        """Resolve the label shown under a card for both 1D items and 2D records."""
+        img_cell = self._extract_image_cell(record)
+        if parse_image_cell(img_cell)[0] is None:
+            return ""
+
+        if not self._is_tabular_mode():
+            return resolve_image_label(record, self._formatter)
+
+        label_col = self._resolve_col_index(self._label_column) if self._label_column is not None else None
+        if self._label_column is not None and label_col is None:
+            return ""
+
+        # Case 1: Both label_column and formatter set -> pass that column's value into formatter
+        if label_col is not None and self._formatter is not None:
+            val = record[label_col] if isinstance(record, (list, tuple)) and label_col < len(record) else None
+            try:
+                res = self._formatter(val)
+                return "" if res is None else str(res)
+            except _LABEL_FORMAT_ERRORS:
+                return "" if val is None else str(val)
+
+        # Case 2: Only formatter set -> pass the whole 2D record into formatter
+        if self._formatter is not None:
+            try:
+                res = self._formatter(record)
+                return "" if res is None else str(res)
+            except _LABEL_FORMAT_ERRORS:
+                return resolve_image_label(img_cell, None)
+
+        # Case 3: Only label_column set -> show that column's text directly
+        if label_col is not None:
+            val = record[label_col] if isinstance(record, (list, tuple)) and label_col < len(record) else None
+            if label_col == self._get_effective_image_col():
+                return resolve_image_label(val, None)
+            return "" if val is None else str(val)
+
+        # Case 4: Neither set -> derive from the image cell's explicit label or filename
+        return resolve_image_label(img_cell, None)
+
+    def _on_store_change(self, event: StoreChangeEvent) -> None:
+        """Sync gallery state, selection, hover, scroll, and display when the backing store changes."""
+        if self._destroyed or not self.winfo_exists():
+            return
+
+        kind = event.kind
+        should_notify = False
+        should_redraw = True
+
+        if kind == "reset":
+            had_selection = bool(self._selection_manager.selected_items)
+            self._selection_manager.clear()
+            self._hovered_index = None
+            self._scroll_controller.reset_vertical()
+            should_notify = had_selection
+        elif kind == "headers":
+            if event.source is self:
+                return
+            self._headers = self._data_store.headers
+        elif kind in ("filter", "sort"):
+            should_notify = self._selection_manager.remap_items(
+                event.old_view_ids,
+                event.new_view_ids,
+                snap_removed_focus=False,
+            )
+            self._hovered_index = None
+            self._scroll_controller.reset_vertical()
+        elif kind == "commit_sort":
+            should_redraw = False
+        elif kind in ("insert", "update"):
+            should_notify = self._selection_manager.remap_items(
+                event.old_view_ids,
+                event.new_view_ids,
+                snap_removed_focus=False,
+            )
+            if self._hovered_index is not None and self._hovered_index >= self._data_store.visible_count:
+                self._hovered_index = None
+            self._scroll_controller.clamp_vertical()
+        elif kind == "delete":
+            selection_changed = self._selection_manager.remap_items(
+                event.old_view_ids,
+                event.new_view_ids,
+                snap_removed_focus=True,
+            )
+            if self._hovered_index is not None and self._hovered_index >= self._data_store.visible_count:
+                self._hovered_index = None
+            self._scroll_controller.clamp_vertical()
+            should_notify = selection_changed or (event.source is self)
+        elif kind == "check":
+            if event.old_view_ids or event.new_view_ids:
+                should_notify = self._selection_manager.remap_items(
+                    event.old_view_ids,
+                    event.new_view_ids,
+                    snap_removed_focus=False,
+                )
+                if self._hovered_index is not None and self._hovered_index >= self._data_store.visible_count:
+                    self._hovered_index = None
+                self._scroll_controller.clamp_vertical()
+
+        if self._in_configure:
+            if should_redraw:
+                self._configure_needs_redraw = True
+        elif should_redraw:
+            self._redraw()
+
+        if should_notify:
+            self._notify_command()
+
+    # -------------------------------------------------------------------------
     # Layout Geometry & Hit Testing
     # -------------------------------------------------------------------------
 
@@ -263,7 +476,7 @@ class CTkGallery(ctk.CTkFrame):
             card_w=scale(self, self._card_width),
             card_h=scale(self, self._card_height),
             base_gap=scale(self, self._card_gap),
-            item_count=self._data_model.item_count,
+            item_count=self._data_store.visible_count,
         )
 
     def _has_top_strip(self) -> bool:
@@ -281,12 +494,13 @@ class CTkGallery(ctk.CTkFrame):
             pixel_x,
             pixel_y,
             self._scroll_controller.scroll_y,
-            self._data_model.item_count,
+            self._data_store.visible_count,
         )
         if index is None:
             return None
 
-        if parse_image_cell(self._data_model.get_item(index))[0] is None:
+        raw_img_cell = self._extract_image_cell(self._data_store.get_record_raw(index))
+        if parse_image_cell(raw_img_cell)[0] is None:
             return None
 
         x1, y1, x2, _ = GalleryLayout.get_card_rect(metrics, index, self._scroll_controller.scroll_y)
@@ -330,16 +544,15 @@ class CTkGallery(ctk.CTkFrame):
         if control_hit is not None:
             control_name, index = control_hit
             if control_name == "checkbox":
-                new_state, item_id = self._data_model.toggle_item_checked(index)
+                new_state, item_id = self._data_store.toggle_checked(index, source=self)
                 if self.on_check is not None:
                     self.on_check(item_id, new_state)
-                self._redraw()
             elif control_name == "expand":
-                item_id = self._data_model.get_item_id(index)
+                item_id = self._data_store.get_record_id(index)
                 if self.on_expand is not None:
                     self.on_expand(item_id)
             elif control_name == "remove":
-                item_id = self._data_model.get_item_id(index)
+                item_id = self._data_store.get_record_id(index)
                 if self.on_remove is not None:
                     self.on_remove(item_id)
             return
@@ -353,7 +566,7 @@ class CTkGallery(ctk.CTkFrame):
             event.x,
             event.y,
             self._scroll_controller.scroll_y,
-            self._data_model.item_count,
+            self._data_store.visible_count,
         )
         if index is None:
             return
@@ -377,12 +590,12 @@ class CTkGallery(ctk.CTkFrame):
             event.x,
             event.y,
             self._scroll_controller.scroll_y,
-            self._data_model.item_count,
+            self._data_store.visible_count,
         )
         if index is None:
             return
 
-        self.on_double_click(self._data_model.get_item_id(index))
+        self.on_double_click(self._data_store.get_record_id(index))
 
     def _on_motion(self, event: Any) -> None:
         """Show a hand cursor over corner controls and track optional card hover highlight."""
@@ -398,7 +611,7 @@ class CTkGallery(ctk.CTkFrame):
             event.x,
             event.y,
             self._scroll_controller.scroll_y,
-            self._data_model.item_count,
+            self._data_store.visible_count,
         )
         if new_hover != self._hovered_index:
             self._hovered_index = new_hover
@@ -448,7 +661,7 @@ class CTkGallery(ctk.CTkFrame):
 
         self._renderer.render(
             canvas=self._canvas,
-            data_model=self._data_model,
+            data_store=self._data_store,
             selection_manager=self._selection_manager,
             metrics=metrics,
             start_row=start_row,
@@ -464,7 +677,8 @@ class CTkGallery(ctk.CTkFrame):
             label_font_obj=self._style.font_obj,
             label_alignment=self._style.label_alignment,
             hovered_index=self._hovered_index,
-            formatter=self._formatter,
+            extract_image_cell=self._extract_image_cell,
+            resolve_label=self._resolve_card_label,
             thumbnail_cache=self._thumbnail_cache,
             scaled_h_padding=scale(self, IMAGE_CELL_HORIZONTAL_PADDING),
             scaled_v_padding=scale(self, IMAGE_CELL_VERTICAL_PADDING),
@@ -490,6 +704,8 @@ class CTkGallery(ctk.CTkFrame):
     def destroy(self) -> None:
         """Cancel pending timers and stop queued background thumbnail work before destroying."""
         self._destroyed = True
+        if hasattr(self, "_data_store"):
+            self._detach_store_hooks(self._data_store)
         if hasattr(self, "_scroll_controller"):
             self._scroll_controller.cancel_pending_redraw()
         if hasattr(self, "_thumbnail_cache"):
@@ -508,7 +724,7 @@ class CTkGallery(ctk.CTkFrame):
 
     def select_item(self, index: int, notify: bool = True) -> None:
         """Select the card at display position index."""
-        self._selection_manager.select_item(index, self._data_model.item_count)
+        self._selection_manager.select_item(index, self._data_store.visible_count)
         if notify:
             self._notify_command()
         self._redraw()
@@ -522,7 +738,7 @@ class CTkGallery(ctk.CTkFrame):
 
     def select_all(self, notify: bool = True) -> None:
         """Select every card when multiple selection mode is active."""
-        self._selection_manager.select_all(self._data_model.item_count)
+        self._selection_manager.select_all(self._data_store.visible_count)
         if notify:
             self._notify_command()
         self._redraw()
@@ -543,12 +759,16 @@ class CTkGallery(ctk.CTkFrame):
     # -------------------------------------------------------------------------
 
     def get_checked_items(self) -> list[int]:
-        """Return checked display positions in current visual order."""
-        return self._data_model.get_checked_items()
+        """Return checked visible display positions in current visual order."""
+        return self._data_store.get_checked_indexes()
+
+    def get_checked_ids(self, visible_only: bool = False) -> list[int]:
+        """Return checked permanent item IDs (all stored by default, or only visible ones)."""
+        return self._data_store.get_checked_ids(visible_only=visible_only)
 
     def is_item_checked(self, index: int) -> bool:
-        """Return whether the card at display position index is checked."""
-        return self._data_model.is_item_checked(index)
+        """Return whether the visible card at display position index is checked."""
+        return self._data_store.is_checked(index)
 
     def set_item_checked(
         self,
@@ -557,18 +777,38 @@ class CTkGallery(ctk.CTkFrame):
         notify: bool = False,
         redraw: bool = True,
     ) -> None:
-        """Set whether the card at display position index is checked."""
-        item_id = self._data_model.set_item_checked(index, bool(checked))
+        """Set whether the visible card at display position index is checked."""
+        want_checked = bool(checked)
+        if want_checked:
+            try:
+                raw_img = self._extract_image_cell(self._data_store.get_record_raw(index))
+            except IndexError:
+                return
+            if parse_image_cell(raw_img)[0] is None:
+                return
+        prev_configure = self._in_configure
+        if not redraw:
+            self._in_configure = True
+        try:
+            item_id = self._data_store.set_checked(index, want_checked, source=self)
+        finally:
+            if not redraw:
+                self._in_configure = prev_configure
+                self._configure_needs_redraw = False
         if notify and self.on_check is not None:
-            self.on_check(item_id, bool(checked))
-        if redraw:
-            self._redraw()
+            self.on_check(item_id, want_checked)
 
-    def clear_checked_items(self, redraw: bool = True) -> None:
-        """Uncheck every card in the gallery."""
-        self._data_model.clear_checked_items()
-        if redraw:
-            self._redraw()
+    def clear_checked_items(self, visible_only: bool = False, redraw: bool = True) -> None:
+        """Uncheck cards across all stored records by default, or only visible ones when visible_only=True."""
+        prev_configure = self._in_configure
+        if not redraw:
+            self._in_configure = True
+        try:
+            self._data_store.clear_checked(visible_only=visible_only, source=self)
+        finally:
+            if not redraw:
+                self._in_configure = prev_configure
+                self._configure_needs_redraw = False
 
     def get_formatter(self) -> Callable[[Any], Any] | None:
         """Return the active label formatter function, or None."""
@@ -587,22 +827,108 @@ class CTkGallery(ctk.CTkFrame):
             self._redraw()
 
     # -------------------------------------------------------------------------
+    # Public Filtering & Sorting API
+    # -------------------------------------------------------------------------
+
+    def set_filter(self, predicate: Callable[[Any], bool] | None) -> None:
+        """Set or clear the live item filter while preserving ticks, sort, and hidden items."""
+        self._data_store.set_filter(predicate, source=self)
+
+    def clear_filter(self) -> None:
+        """Clear both the custom filter function and checked-only filter."""
+        self._data_store.clear_filter(source=self)
+
+    def get_filter(self) -> Callable[[Any], bool] | None:
+        """Return the active item filter function, or None."""
+        return self._data_store.get_filter()
+
+    def set_checked_only(self, enabled: bool) -> None:
+        """Show only checked items (combining with any active custom filter)."""
+        self._data_store.set_checked_only(enabled, source=self)
+
+    def get_checked_only(self) -> bool:
+        """Return whether only checked items are currently shown."""
+        return self._data_store.get_checked_only()
+
+    def sort_by(
+        self,
+        key: int | str | Callable[[Any], Any] | None = None,
+        ascending: bool = True,
+    ) -> None:
+        """Sort cards without replacing items or losing checkmarks.
+
+        With key=None:
+          - In 1D mode: sorts by displayed label or filename, keeping blank cards at the end.
+          - In 2D mode: sorts by label_column if set, otherwise image_column (defaulting to 0).
+        """
+        if key is None:
+            if self._is_tabular_mode():
+                target_col = (
+                    self._resolve_col_index(self._label_column)
+                    if self._label_column is not None
+                    else self._get_effective_image_col()
+                )
+                if target_col is None:
+                    return
+                self._data_store.sort_by(target_col, ascending=ascending, source=self)
+                return
+            self._data_store.sort_by(default_1d_image_sort_key, ascending=ascending, source=self)
+            return
+
+        if callable(key):
+            self._data_store.sort_by(key, ascending=ascending, source=self)
+            return
+
+        resolved_col = self._resolve_col_index(key)
+        if resolved_col is None:
+            if isinstance(key, str):
+                raise IndexError(f"Column '{key}' not found")
+            return
+        self._data_store.sort_by(resolved_col, ascending=ascending, source=self)
+
+    def clear_sort(self) -> None:
+        """Restore original unsorted order while keeping any active filter."""
+        self._data_store.clear_sort(source=self)
+
+    def commit_sort(self) -> None:
+        """Commit active sort order into storage for all items (including hidden ones) and reset sort state."""
+        self._data_store.commit_sort(source=self)
+
+    def get_sort_state(self) -> tuple[int | Callable[[Any], Any] | None, bool]:
+        """Return (sort_target, is_ascending)."""
+        return self._data_store.get_sort_state()
+
+    # -------------------------------------------------------------------------
     # Public Data & Identity API
     # -------------------------------------------------------------------------
 
+    @property
+    def visible_count(self) -> int:
+        """Return the number of items currently visible after filtering."""
+        return self._data_store.visible_count
+
+    @property
+    def total_count(self) -> int:
+        """Return the total number of stored items, including hidden ones."""
+        return self._data_store.total_count
+
     def get(self, index: int | None = None) -> Any:
-        """Return a single item at index, or a copy of the full item list when index is None."""
+        """Return a single visible item at index, or a copy of all visible items when index is None."""
         if index is not None:
             return self.get_item(index)
-        return self._data_model.get_all_items()
+        return self._data_store.get_visible()
+
+    def get_all(self) -> list[Any]:
+        """Return all stored items (including hidden ones) in baseline storage order."""
+        return self._data_store.get_all()
 
     def get_item(self, index: int) -> Any:
-        """Return the raw item value at display position index."""
-        return self._data_model.get_item(index)
+        """Return the raw record value at visible display position index."""
+        return self._data_store.get_record(index)
 
     def get_displayed_label(self, index: int) -> str:
         """Return the resolved label text displayed beneath the card at index."""
-        return resolve_image_label(self._data_model.get_item(index), self._formatter)
+        return self._resolve_card_label(self._data_store.get_record_raw(index))
 
     @overload
     def get_item_id(self, display_item: int) -> int:
@@ -617,53 +943,46 @@ class CTkGallery(ctk.CTkFrame):
     def get_item_id(self, display_item: int | Sequence[int]) -> int | list[int]:
         """Translate one or more display positions into permanent item IDs."""
         if isinstance(display_item, (list, tuple, set)):
-            return [self._data_model.get_item_id(idx) for idx in display_item]
-        return self._data_model.get_item_id(display_item)
+            return [self._data_store.get_record_id(idx) for idx in display_item]
+        return self._data_store.get_record_id(display_item)
 
     @overload
-    def get_item_index(self, item_id: int) -> int:
-        """Translate a single internal item ID into its current display position."""
+    def get_item_index(self, item_id: int) -> int | None:
+        """Translate a single permanent item ID to its visible display position, or None if hidden."""
         ...
 
     @overload
-    def get_item_index(self, item_id: Sequence[int]) -> list[int]:
-        """Translate multiple internal item IDs into current display positions."""
+    def get_item_index(self, item_id: Sequence[int]) -> list[int | None]:
+        """Translate multiple permanent item IDs to visible display positions (None for hidden items)."""
         ...
 
-    def get_item_index(self, item_id: int | Sequence[int]) -> int | list[int]:
-        """Translate one or more internal item IDs into current display positions."""
+    def get_item_index(self, item_id: int | Sequence[int]) -> int | None | list[int | None]:
+        """Translate permanent item ID(s) to visible display position(s), returning None for hidden items."""
         if isinstance(item_id, (list, tuple, set)):
-            return [self._data_model.get_item_index(i) for i in item_id]
-        return self._data_model.get_item_index(item_id)
+            return [self._data_store.get_display_index(i) for i in item_id]
+        return self._data_store.get_display_index(item_id)
 
     def get_item_by_id(self, item_id: int) -> Any:
-        """Return the item value matching the permanent item ID."""
-        return self._data_model.get_item_by_id(item_id)
+        """Return the item value matching the permanent item ID (even when hidden by a filter)."""
+        return self._data_store.get_record_by_id(item_id)
 
-    def insert_item(self, index: int | None = None, item: Any = None) -> int:
-        """Insert an item at display position index (or append if None) and return its position."""
-        insert_pos, _ = self._data_model.insert_item(index, item)
-        self._selection_manager.adjust_indexes_after_insert(insert_pos)
-        self._redraw()
+    def insert_item(self, index: int | None = None, item: Any = None) -> int | None:
+        """Insert an item at display position index (or append if None).
+
+        Returns the new visible display position, or None if the active filter hides it immediately.
+        """
+        insert_pos, _ = self._data_store.insert(index, item, source=self)
         return insert_pos
 
     def update_item(self, index: int, item: Any) -> None:
         """Replace the item at display position index while preserving its permanent item ID."""
-        self._data_model.update_item(index, item)
-        self._redraw()
+        _, item_id = self._data_store.update_record(index, item, source=self)
+        if parse_image_cell(self._extract_image_cell(item))[0] is None:
+            self._data_store.set_id_checked(item_id, False, source=self)
 
     def delete_items(self, item_indexes: list[int] | set[int] | int) -> None:
-        """Delete one or more items by display position and pull following cards forward."""
-        deleted_targets = self._data_model.delete_items(item_indexes)
-        if not deleted_targets:
-            return
-
-        self._selection_manager.adjust_indexes_after_delete(deleted_targets, self._data_model.item_count)
-        if self._hovered_index is not None and self._hovered_index >= self._data_model.item_count:
-            self._hovered_index = None
-        self._scroll_controller.clamp_vertical()
-        self._redraw()
-        self._notify_command()
+        """Delete one or more visible items permanently and pull following cards forward."""
+        self._data_store.delete_by_display_indexes(item_indexes, source=self)
 
     # -------------------------------------------------------------------------
     # Configuration & Event Binding
@@ -683,29 +1002,39 @@ class CTkGallery(ctk.CTkFrame):
     @override
     def configure(self, require_redraw: bool = False, **kwargs: Any) -> None:
         """Update gallery options and repaint in a single batched pass."""
+        if "data" in kwargs and "items" in kwargs:
+            raise ValueError("Cannot pass both 'data' and 'items' to CTkGallery")
+
         needs_redraw = require_redraw
         re_grid = False
+        self._in_configure = True
+        self._configure_needs_redraw = False
+        try:
+            for name, setter in self._option_setters.items():
+                if name not in kwargs:
+                    continue
+                setter(kwargs.pop(name))
+                needs_redraw = needs_redraw or name in _REDRAW_OPTIONS
+                re_grid = re_grid or name in _REGRID_OPTIONS
 
-        for name, setter in self._option_setters.items():
-            if name not in kwargs:
-                continue
-            setter(kwargs.pop(name))
-            needs_redraw = needs_redraw or name in _REDRAW_OPTIONS
-            re_grid = re_grid or name in _REGRID_OPTIONS
+            style_options = {name: kwargs.pop(name) for name in STYLE_OPTIONS if name in kwargs}
+            if style_options:
+                font_changed = self._style.configure_options(style_options)
+                if font_changed:
+                    self._thumbnail_cache.clear()
+                needs_redraw = True
 
-        style_options = {name: kwargs.pop(name) for name in STYLE_OPTIONS if name in kwargs}
-        if style_options:
-            font_changed = self._style.configure_options(style_options)
-            if font_changed:
-                self._thumbnail_cache.clear()
-            needs_redraw = True
+            if kwargs:
+                if "corner_radius" in kwargs or "border_width" in kwargs:
+                    re_grid = True
+                super().configure(**kwargs)
+                self._update_colors()
+                needs_redraw = True
 
-        if kwargs:
-            if "corner_radius" in kwargs or "border_width" in kwargs:
-                re_grid = True
-            super().configure(**kwargs)
-            self._update_colors()
-            needs_redraw = True
+            needs_redraw = needs_redraw or self._configure_needs_redraw
+        finally:
+            self._in_configure = False
+            self._configure_needs_redraw = False
 
         if re_grid:
             self._re_grid_components()
@@ -732,7 +1061,13 @@ class CTkGallery(ctk.CTkFrame):
     def _create_option_getters(self) -> dict[str, Callable[[], Any]]:
         """Map each gallery option name to the callable returning its current value."""
         return {
-            "items": lambda: self._data_model.items,
+            "data": lambda: self._data_store,
+            "items": lambda: self._data_store.records,
+            "headers": lambda: self._headers,
+            "image_column": lambda: self._image_column,
+            "label_column": lambda: self._label_column,
+            "filter": lambda: self._data_store.get_filter(),
+            "checked_only": lambda: self._data_store.get_checked_only(),
             "card_width": lambda: self._card_width,
             "card_height": lambda: self._card_height,
             "card_gap": lambda: self._card_gap,
@@ -753,7 +1088,13 @@ class CTkGallery(ctk.CTkFrame):
     def _create_option_setters(self) -> dict[str, Callable[[Any], None]]:
         """Map each gallery option name to the callable applying its new value."""
         return {
+            "data": self._configure_data,
             "items": self._configure_items,
+            "headers": self._configure_headers,
+            "image_column": self._configure_image_column,
+            "label_column": self._configure_label_column,
+            "filter": self._configure_filter,
+            "checked_only": self._configure_checked_only,
             "card_width": self._configure_card_width,
             "card_height": self._configure_card_height,
             "card_gap": self._configure_card_gap,
@@ -771,12 +1112,43 @@ class CTkGallery(ctk.CTkFrame):
             "image_cache_size": self._configure_image_cache_size,
         }
 
-    def _configure_items(self, new_items: Sequence[Any] | None) -> None:
-        """Replace all items, clear selection and hover state, and reset scroll to top."""
-        self._data_model.reset_items(new_items)
+    def _configure_data(self, new_store: CTkDataStore) -> None:
+        """Attach this gallery to a different CTkDataStore."""
+        if new_store is self._data_store:
+            return
+        self._detach_store_hooks(self._data_store)
+        self._data_store = new_store
+        if new_store.headers is not None:
+            self._headers = new_store.headers
         self._selection_manager.clear()
         self._hovered_index = None
         self._scroll_controller.reset_vertical()
+        self._attach_store_hooks(new_store)
+
+    def _configure_items(self, new_items: Sequence[Any] | None) -> None:
+        """Reset the backing store in place so any views sharing it update together."""
+        self._data_store.reset(new_items, source=self)
+
+    def _configure_headers(self, new_headers: Sequence[str] | None) -> None:
+        """Update stored column headers for resolving image_column and label_column names."""
+        self._headers = [str(h) for h in new_headers] if new_headers is not None else None
+        self._data_store.set_headers(self._headers, source=self)
+
+    def _configure_image_column(self, column: int | str | None) -> None:
+        """Change which column provides card images in 2D mode."""
+        self._image_column = column
+
+    def _configure_label_column(self, column: int | str | None) -> None:
+        """Change which column provides card labels in 2D mode."""
+        self._label_column = column
+
+    def _configure_filter(self, predicate: Callable[[Any], bool] | None) -> None:
+        """Set or clear the live item filter."""
+        self._data_store.set_filter(predicate, source=self)
+
+    def _configure_checked_only(self, enabled: bool) -> None:
+        """Toggle showing only checked cards."""
+        self._data_store.set_checked_only(bool(enabled), source=self)
 
     def _configure_card_width(self, card_width: int) -> None:
         """Update card width and clear cached thumbnails when the width changes."""

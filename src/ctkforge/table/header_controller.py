@@ -5,11 +5,11 @@ from bisect import bisect_right
 from collections.abc import Callable
 from typing import Any
 
+from ctkforge.data_store import CTkDataStore
 from ctkforge.geometry import scale
 from ctkforge.table.column_layout import ColumnLayoutManager, ScopedDictNormalizer
 from ctkforge.table.column_resizer import ColumnResizer
 from ctkforge.table.constants import DIVIDER_HOVER_TOLERANCE, MIN_COLUMN_WIDTH
-from ctkforge.table.data_model import TableDataModel
 
 __all__ = ["HeaderController"]
 
@@ -21,7 +21,7 @@ class HeaderController:
         self,
         widget: Any,
         header_canvas: tk.Canvas,
-        data_model: TableDataModel,
+        data_store: CTkDataStore,
         layout_mgr: ColumnLayoutManager,
         *,
         header_sortable: bool | dict[int | str, bool],
@@ -59,7 +59,7 @@ class HeaderController:
         """
         self._widget = widget
         self._header_canvas = header_canvas
-        self._data_model = data_model
+        self._data_store = data_store
         self._layout_mgr = layout_mgr
         self._normalize_scoped_dict = normalize_scoped_dict
         self._is_header_visible = is_header_visible
@@ -82,6 +82,10 @@ class HeaderController:
         self._sortable_cols: dict[int, bool] = {}
         self._raw_sortable: bool | dict[int | str, bool] = header_sortable
         self.set_sortable_rules(header_sortable)
+
+    def set_data_store(self, data_store: CTkDataStore) -> None:
+        """Swap the backing data store read when toggling header sort."""
+        self._data_store = data_store
 
     @property
     def hovered_col(self) -> int | None:
@@ -254,9 +258,9 @@ class HeaderController:
 
     def _toggle_sort(self, col: int) -> None:
         """Cycle a column through ascending, descending, and unsorted."""
-        if self._data_model.sort_column != col:
+        if self._data_store.sort_column != col:
             self._sort_by(col, True)
-        elif self._data_model.sort_ascending:
+        elif self._data_store.sort_ascending:
             self._sort_by(col, False)
         else:
             self._clear_sort()

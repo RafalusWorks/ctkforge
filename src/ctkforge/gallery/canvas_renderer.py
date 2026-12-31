@@ -7,8 +7,8 @@ from typing import Any
 
 import customtkinter as ctk
 
+from ctkforge.data_store import CTkDataStore
 from ctkforge.gallery.constants import FOCUS_RING_DASH
-from ctkforge.gallery.data_model import GalleryDataModel
 from ctkforge.gallery.layout import GalleryLayout, GridMetrics
 from ctkforge.gallery.selection_manager import GallerySelectionManager
 from ctkforge.image_controls import (
@@ -23,7 +23,6 @@ from ctkforge.thumbnail_cache import (
     PRIORITY_VISIBLE,
     ThumbnailCache,
     parse_image_cell,
-    resolve_image_label,
 )
 
 __all__ = ["GalleryRenderer"]
@@ -36,7 +35,7 @@ class GalleryRenderer:
         self,
         *,
         canvas: tk.Canvas,
-        data_model: GalleryDataModel,
+        data_store: CTkDataStore,
         selection_manager: GallerySelectionManager,
         metrics: GridMetrics,
         start_row: int,
@@ -52,7 +51,8 @@ class GalleryRenderer:
         label_font_obj: tkfont.Font,
         label_alignment: str,
         hovered_index: int | None,
-        formatter: Callable[[Any], Any] | None,
+        extract_image_cell: Callable[[Any], Any],
+        resolve_label: Callable[[Any], str],
         thumbnail_cache: ThumbnailCache,
         scaled_h_padding: int,
         scaled_v_padding: int,
@@ -71,7 +71,7 @@ class GalleryRenderer:
         canvas.delete("all")
         thumbnail_cache.begin_frame()
         try:
-            item_count = data_model.item_count
+            item_count = data_store.visible_count
             if item_count == 0 or start_row >= end_row:
                 return
 
@@ -125,12 +125,13 @@ class GalleryRenderer:
                         tags=("gallery_focus_ring",),
                     )
 
-                raw_item = data_model.get_item(idx)
-                path, _ = parse_image_cell(raw_item)
+                raw_record = data_store.get_record_raw(idx)
+                raw_image_cell = extract_image_cell(raw_record)
+                path, _ = parse_image_cell(raw_image_cell)
                 if path is None:
                     continue
 
-                item_id = data_model.get_item_id(idx)
+                item_id = data_store.get_record_id(idx)
                 if show_checkboxes:
                     checkbox_rect = get_image_checkbox_rect(
                         x1,
@@ -142,7 +143,7 @@ class GalleryRenderer:
                     draw_image_checkbox(
                         canvas,
                         checkbox_rect,
-                        is_checked=data_model.is_id_checked(item_id),
+                        is_checked=data_store.is_id_checked(item_id),
                         is_selected=is_selected,
                         cell_bg_hex=tile_bg,
                         selected_bg_hex=selected_bg_hex,
@@ -197,7 +198,7 @@ class GalleryRenderer:
                             tags=("gallery_thumbnail_placeholder",),
                         )
 
-                display_str = resolve_image_label(raw_item, formatter)
+                display_str = resolve_label(raw_record)
                 if not display_str:
                     continue
 

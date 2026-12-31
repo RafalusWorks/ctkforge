@@ -7,7 +7,7 @@ Formats selected cells into tab-separated text ready for the clipboard.
 from collections.abc import Callable, Sequence
 from typing import Any, Literal
 
-from ctkforge.table.data_model import TableDataModel
+from ctkforge.data_store import CTkDataStore
 
 
 class SelectionManager:
@@ -308,9 +308,58 @@ class SelectionManager:
             elif self._anchor_row in new_row_map:
                 self._anchor_row = new_row_map[self._anchor_row]
 
+    def remap_rows(
+        self,
+        old_view_ids: Sequence[int],
+        new_view_ids: Sequence[int],
+        *,
+        snap_removed_focus: bool = False,
+    ) -> bool:
+        """Remap selected rows, cells, focus, and anchor by permanent row ID.
+
+        Returns True when the visible selection indexes changed.
+        """
+        new_id_to_pos = {rid: idx for idx, rid in enumerate(new_view_ids)}
+
+        def _map_row(old_row: int) -> int | None:
+            if 0 <= old_row < len(old_view_ids):
+                return new_id_to_pos.get(old_view_ids[old_row])
+            return None
+
+        old_rows = self._selected_rows
+        old_cells = self._selected_cells
+
+        new_rows = {mapped for r in old_rows if (mapped := _map_row(r)) is not None}
+        new_cells = {(mapped, c) for r, c in old_cells if (mapped := _map_row(r)) is not None}
+
+        self._selected_rows = new_rows
+        self._selected_cells = new_cells
+
+        if self._focused_row is not None:
+            mapped_focus = _map_row(self._focused_row)
+            if mapped_focus is not None:
+                self._focused_row = mapped_focus
+            elif snap_removed_focus and new_view_ids:
+                self._focused_row = min(self._focused_row, len(new_view_ids) - 1)
+            else:
+                self._focused_row = None
+                self._focused_col = None
+
+        if self._anchor_row is not None:
+            mapped_anchor = _map_row(self._anchor_row)
+            if mapped_anchor is not None:
+                self._anchor_row = mapped_anchor
+            elif snap_removed_focus and new_view_ids:
+                self._anchor_row = min(self._anchor_row, len(new_view_ids) - 1)
+            else:
+                self._anchor_row = None
+                self._anchor_col = None
+
+        return (new_rows != old_rows) or (new_cells != old_cells)
+
     def export_tsv(
         self,
-        data_model: TableDataModel,
+        data_store: CTkDataStore,
         visible_cols: Sequence[int],
         format_cell: Callable[[int, Any], str] | None = None,
     ) -> str:
@@ -320,10 +369,11 @@ class SelectionManager:
 
         visible_set = set(visible_cols)
         lines: list[str] = []
+        row_count = data_store.visible_count
 
         def _format_cell_at(display_row: int, col_idx: int) -> str:
             try:
-                val = data_model.get_cell(display_row, col_idx)
+                val = data_store.get_cell(display_row, col_idx)
             except IndexError:
                 return ""
             if format_cell is not None:
@@ -332,12 +382,12 @@ class SelectionManager:
 
         if self._target == "row" and self._selected_rows:
             for display_row in sorted(self._selected_rows):
-                if display_row < data_model.row_count:
+                if display_row < row_count:
                     lines.append("\t".join(_format_cell_at(display_row, col_idx) for col_idx in visible_cols))
         elif self._selected_cells:
             grouped: dict[int, list[int]] = {}
             for display_row, col_idx in self._selected_cells:
-                if display_row < data_model.row_count and col_idx in visible_set:
+                if display_row < row_count and col_idx in visible_set:
                     grouped.setdefault(display_row, []).append(col_idx)
 
             for display_row in sorted(grouped):
@@ -346,7 +396,7 @@ class SelectionManager:
         elif (
             self._focused_row is not None
             and self._focused_col is not None
-            and self._focused_row < data_model.row_count
+            and self._focused_row < row_count
             and self._focused_col in visible_set
         ):
             lines.append(_format_cell_at(self._focused_row, self._focused_col))

@@ -31,7 +31,12 @@ Practical guide for building, styling, sorting, and editing data with the Custom
    - [Managing Column Headers](#managing-column-headers)
    - [Display Rows vs. Internal Row IDs (`row_id`)](#display-rows-vs-internal-row-ids-row_id)
    - [Reading & Exporting Data](#reading--exporting-data)
-6. [User Interaction Reference & Complete Recipe](#6-user-interaction-reference--complete-recipe)
+6. [Sharing Live Data with CTkGallery](#6-sharing-live-data-with-ctkgallery)
+   - [Connect a Gallery to an Existing Table](#connect-a-gallery-to-an-existing-table)
+   - [Connect a Table to an Existing Gallery](#connect-a-table-to-an-existing-gallery)
+   - [What Stays in Sync vs. What Stays Separate](#what-stays-in-sync-vs-what-stays-separate)
+   - [Hiding, Swapping, or Destroying One View](#hiding-swapping-or-destroying-one-view)
+7. [User Interaction Reference & Complete Recipe](#7-user-interaction-reference--complete-recipe)
    - [Keyboard & Mouse Controls Reference](#keyboard--mouse-controls-reference)
    - [Complete Working Recipe](#complete-working-recipe)
 
@@ -473,9 +478,10 @@ Mark columns as `"image"` with `column_types` to display thumbnails stacked abov
 * **Cell Values**: Pass `str | Path` (displays the file name), `(path, label)` (`""` hides the label while keeping thumbnails aligned at the top), or `None` / `""` for a blank cell. Missing or unreadable files show a bundled broken-image placeholder.
 * **Dynamic Labels**: Use `set_column_formatter(...)` to switch labels without reloading thumbnails. On image columns, formatters receive the extracted path.
 * **Double-Click & Selection**: Single-click uses the `on_select` callback (passes display indexes). Mouse double-click on any **non-editable** cell (including image cells) calls `on_cell_double_click(row_id, col)`; editable cells swallow double-click to open the inline editor.
-* **Checkboxes**: Set `image_checkboxes=True` to show a clickable checkbox in the top-left corner of every non-blank image cell (including missing-image placeholders).
-  * Clicking the checkbox toggles it and calls `on_image_check(row_id, col, checked)` without changing row/cell selection. Clicking the image or label selects normally.
-  * Read or change checkmarks from code with `get_checked_cells()`, `is_cell_checked()`, `set_cell_checked()`, and `clear_checked_cells()`.
+* **Checkboxes (1 per row)**: Set `image_checkboxes=True` to show one clickable checkbox per row in the top-left corner of the **first visible image column** (respecting `show_columns`). Extra image columns show thumbnails normally without duplicate checkboxes.
+  * Clicking the checkbox toggles it and calls `on_image_check(row_id, checked)` without changing row/cell selection. Clicking the image or label selects normally.
+  * Read or change checkmarks from code with `get_checked_rows()`, `get_checked_ids(visible_only=False)`, `is_row_checked()`, `set_row_checked()`, and `clear_checked_rows(visible_only=False)`.
+  * Blank cells (`None` / `""`) in that first visible image column show no checkbox; updating that cell to blank clears the row's checkmark.
 * **Action Icons**: Set `image_expand_button=True` (`⤢`) and/or `image_remove_button=True` (`×`) to show small icons in the top-right corner of every non-blank image cell.
   * If `image_remove_button` is `False`, the expand icon slides over into the far-right corner.
   * Both icons only trigger your callbacks (`on_image_expand(row_id, col)` and `on_image_remove(row_id, col)`). They do **not** open a viewer, delete the row, change selection, or toggle checkboxes on their own.
@@ -535,7 +541,7 @@ Modify table records directly on live datasets:
 # Appends to the end of dataset (respecting any active sort):
 new_idx = table.insert_row(values=[105, "Grace Hopper", "Completed"])
 
-# Or insert at a specific visual row index:
+# Or insert at a specific visual row index (freezes any active sort):
 table.insert_row(index=0, values=[100, "Ada Lovelace", "Verified"])
 
 # 2. Update an existing cell or row:
@@ -584,7 +590,7 @@ table.set_header(1, "Full Name")
 | :--- | :--- |
 | `on_select` | `display_row` (`list[int]` in `"row"` mode, `list[tuple[int, int]]` of `(display_row, col)` in `"cell"` mode) |
 | `on_cell_edit` | Internal `row_id` (`row_id, col, old_val, new_val`) |
-| `on_image_check` | Internal `row_id` (`row_id, col, checked`) |
+| `on_image_check` | Internal `row_id` (`row_id, checked`) |
 | `on_image_expand` | Internal `row_id` (`row_id, col`) |
 | `on_image_remove` | Internal `row_id` (`row_id, col`) |
 | `on_cell_double_click` | Internal `row_id` (`row_id, col`) |
@@ -625,7 +631,71 @@ raw_dataset = table.cget("values")
 
 ---
 
-## 6. User Interaction Reference & Complete Recipe
+## 6. Sharing Live Data with CTkGallery
+
+You do **not** need any extra helper class to connect a `CTkTable` and a `CTkGallery`. Grab the live data from whichever widget you built first with `.cget("data")` and pass it to the second one.
+
+### Connect a Gallery to an Existing Table
+
+If your app already uses `CTkTable`, you can add a `CTkGallery` in one line without rewriting any of your existing `table.*` calls:
+
+```python
+gallery = CTkGallery(
+    app,
+    data=table.cget("data"),
+    image_column="Photo",
+    label_column="Name",
+)
+```
+
+* Every `table.insert_row(...)`, `table.update_cell(...)`, `table.delete_rows(...)`, `table.sort_by(...)`, `table.set_filter(...)`, `table.set_checked_only(...)`, and `table.set_row_checked(...)` call keeps working untouched and updates the gallery automatically.
+* If you leave `image_column` out, `CTkGallery` defaults to column `0`.
+* Do not pass both `data=` and `items=` at the same time — that raises `ValueError`.
+* See the [CTkGallery User Guide](gallery_user_guide.md#8-sharing-live-data-with-ctktable) for how card labels work with `label_column` and `formatter`.
+
+### Connect a Table to an Existing Gallery
+
+If you built the gallery first, connect a table in one line the same way:
+
+```python
+table = CTkTable(
+    app,
+    data=gallery.cget("data"),
+    column_types={"Photo": "image"},
+    row_height=90,
+)
+```
+
+* The gallery must hold **multi-column rows** with `headers=[...]` (for example `items=[[Path("a.jpg"), "Lake", 420], ...]`).
+* Connecting a table to a plain 1D photo list (`items=[Path("a.jpg"), Path("b.jpg")]` with no `headers`) raises `ValueError`.
+* When `headers` is omitted on `CTkTable`, it copies the column names from the gallery automatically.
+* Do not pass both `data=` and `values=` at the same time — that raises `ValueError`.
+
+### What Stays in Sync vs. What Stays Separate
+
+* **Stays in sync automatically:**
+  * Adding, editing, or deleting records from either widget.
+  * Checkmarks (tick a row in the table and the gallery card ticks right away).
+  * Active filter, `checked_only`, and sort order.
+  * Calling `configure(values=...)` or `configure(items=...)` replaces the shared records for both views at once.
+* **Stays separate on each widget:**
+  * Selected highlights and scroll position.
+  * Click and check callbacks (`on_image_check` only fires when the user clicks in the table; `on_check` only fires when the user clicks in the gallery).
+
+### Hiding, Swapping, or Destroying One View
+
+* To switch between Table and Gallery view quickly, hide one with `table.grid_remove()` (or `pack_forget()`) and show the other — both stay ready in memory.
+* If you destroy one view and rebuild it later, save `shared = table.cget("data")` (or `gallery.cget("data")`) before calling `.destroy()`, then pass `data=shared` to the new widget so your rows, checkmarks, filter, and sort carry over.
+
+For a complete runnable example with Split, Table, and Gallery switching, run:
+
+```powershell
+python examples/demo_shared_table_gallery.py
+```
+
+---
+
+## 7. User Interaction Reference & Complete Recipe
 
 ### Keyboard & Mouse Controls Reference
 

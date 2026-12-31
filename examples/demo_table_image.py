@@ -4,6 +4,7 @@ Demonstrates:
   - Read-only image column with shrink-to-fit thumbnails and reserved label zone.
   - Bare Path, (path, label), empty-label (path, ""), missing-file fallback, and blank None cells.
   - Switching thumbnail labels dynamically with set_column_formatter without reloading images.
+  - Built-in filtering (Hide Broken) that keeps checkmarks, sort state, and custom cell colors intact.
   - Single-click side preview via on_select and double-click status via on_cell_double_click(row_id, col).
   - Light/Dark appearance mode toggle with a single thumbnail per image.
 
@@ -172,14 +173,14 @@ def main() -> None:
 
     # --- 2. Callbacks & Helpers ---
     # All functions triggered by buttons, switches, and table clicks live here.
-    def _on_image_check(_row_id: int, _col: int, _checked: bool) -> None:
+    def _on_image_check(_row_id: int, _checked: bool) -> None:
         """Update the status bar with the current number of checked images."""
-        count = len(table.get_checked_cells())
+        count = len(table.get_checked_ids())
         status_var.set(f"Checked: {count} image(s)")
 
     def _clear_checks() -> None:
         """Uncheck all image checkboxes and refresh the status bar."""
-        table.clear_checked_cells()
+        table.clear_checked_rows()
         status_var.set("Checked: 0 image(s)")
 
     def _on_expand_image(row_id: int, _col: int) -> None:
@@ -209,12 +210,11 @@ def main() -> None:
 
     def _on_remove_image(row_id: int, _col: int) -> None:
         """Remove the clicked record from the table and refresh the status bar."""
-        record = table.get_row_by_id(row_id)
-        if record in all_rows:
-            all_rows.remove(record)
         display_row = table.get_display_row(row_id)
+        if display_row is None:
+            return
         table.delete_rows(display_row)
-        count = len(table.get_checked_cells())
+        count = len(table.get_checked_ids())
         status_var.set(f"Removed row_id={row_id} — Checked: {count} image(s)")
 
     def _on_double_click(row_id: int, col: int) -> None:
@@ -300,16 +300,13 @@ def main() -> None:
     def _on_hide_broken_toggled() -> None:
         """Hide or restore rows whose photo is missing, broken, or blank."""
         hide = hide_broken_switch.get() == 1
-        visible_rows = [row for row in all_rows if _is_valid_photo_row(row)] if hide else all_rows
-        table.configure(values=visible_rows)
-        if custom_color_switch.get() == 1:
-            _apply_status_highlights()
-        _clear_preview("Select a row")
-        hidden_count = len(all_rows) - len(visible_rows)
         if hide:
-            status_var.set(f"Showing {len(visible_rows)} valid row(s) ({hidden_count} broken/blank hidden)")
+            table.set_filter(_is_valid_photo_row)
+            hidden_count = table.total_count - table.visible_count
+            status_var.set(f"Showing {table.visible_count} valid row(s) ({hidden_count} broken/blank hidden)")
         else:
-            status_var.set(f"Showing all {len(visible_rows)} row(s)")
+            table.clear_filter()
+            status_var.set(f"Showing all {table.visible_count} row(s)")
 
     def _on_show_preview_toggled() -> None:
         """Show or hide the side preview panel and resize the window width accordingly."""
@@ -334,6 +331,11 @@ def main() -> None:
             new_w = max(MIN_WIDTH_NO_PREVIEW, logical_w - PREVIEW_TOTAL_WIDTH)
 
         app.geometry(f"{new_w}x{logical_h}")
+
+    def _on_closing() -> None:
+        """Stop the event loop immediately and destroy window resources."""
+        app.quit()
+        app.destroy()
 
     # --- 3. Top Bar (Menu Buttons, Switches & Theme Toggle) ---
     # Every control in the top menu bar, listed in exact left-to-right display order.
@@ -452,6 +454,7 @@ def main() -> None:
     # --- 6. Initial State & Event Loop ---
     # Apply initial row highlights after all widgets are built, then start the app.
     _apply_status_highlights()
+    app.protocol("WM_DELETE_WINDOW", _on_closing)
     app.mainloop()
 
 

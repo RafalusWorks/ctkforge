@@ -6,6 +6,7 @@ Also snaps column widths to fit their content.
 from collections.abc import Callable
 from typing import Any
 
+from ctkforge.data_store import CTkDataStore
 from ctkforge.geometry import scale, unscale
 from ctkforge.table.column_resizer import ColumnResizer
 from ctkforge.table.constants import (
@@ -15,7 +16,6 @@ from ctkforge.table.constants import (
     DEFAULT_IMAGE_COLUMN_WIDTH,
     MIN_COLUMN_WIDTH,
 )
-from ctkforge.table.data_model import TableDataModel
 
 __all__ = ["ColumnLayoutManager"]
 
@@ -30,7 +30,7 @@ class ColumnLayoutManager:
     def __init__(
         self,
         widget: Any,
-        data_model: TableDataModel,
+        data_store: CTkDataStore,
         *,
         show_columns: bool | dict[int | str, bool],
         column_widths: Any,
@@ -64,7 +64,7 @@ class ColumnLayoutManager:
             is_image_column: Checks whether a column holds thumbnails and should stay fixed-width.
         """
         self._widget = widget
-        self._data_model = data_model
+        self._data_store = data_store
         self._get_total_cols = get_total_cols
         self._get_headers = get_headers
         self._get_canvas_width = get_canvas_width
@@ -82,6 +82,10 @@ class ColumnLayoutManager:
         self._show_columns_cols: dict[int, bool] = {}
         self._raw_show_columns: bool | dict[int | str, bool] = show_columns
         self.set_show_columns_rules(show_columns)
+
+    def set_data_store(self, data_store: CTkDataStore) -> None:
+        """Swap the backing data store used when sampling rows for auto-fit."""
+        self._data_store = data_store
 
     # -------------------------------------------------------------------------
     # Column Visibility
@@ -251,7 +255,7 @@ class ColumnLayoutManager:
 
         measure_lookup = self._create_text_measure_lookup()
         padding = scale(self._widget, AUTOFIT_PADDING_PX)
-        sample_rows = min(AUTOFIT_SAMPLE_ROWS, self._data_model.row_count)
+        sample_rows = min(AUTOFIT_SAMPLE_ROWS, self._data_store.visible_count)
         headers = self._get_headers()
 
         # Freeze existing widths first so fitting one column never resets the others to "fill"
@@ -262,7 +266,7 @@ class ColumnLayoutManager:
             header_measure, body_measure = measure_lookup(col_index)
 
             # Reserve room for sort indicator if the column is currently sorted or can be sorted
-            is_sorted = self._data_model.sort_column == col_index
+            is_sorted = self._data_store.sort_column == col_index
             is_sortable = self._is_column_sortable(col_index) if self._is_column_sortable is not None else True
             if base_header and (is_sorted or is_sortable):
                 test_header = f"{base_header} ▲"
@@ -302,7 +306,7 @@ class ColumnLayoutManager:
         sample_values: list[str] = []
         for row in range(sample_rows):
             try:
-                raw_val = self._data_model.get_cell(row, col_index)
+                raw_val = self._data_store.get_cell(row, col_index)
                 if self._format_cell is not None:
                     sample_values.append(self._format_cell(col_index, raw_val))
                 else:

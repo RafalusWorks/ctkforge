@@ -19,6 +19,7 @@ A fast, auto-reflowing virtualized image card-grid widget for CustomTkinter with
 3. [Methods](#3-methods)
    - [Configuration & Inspection](#configuration--inspection)
    - [Data & Item Identity](#data--item-identity)
+   - [Filtering & Sorting](#filtering--sorting)
    - [Selection & Navigation](#selection--navigation)
    - [Checkboxes](#checkboxes)
    - [Formatting & Image Cache](#formatting--image-cache)
@@ -76,6 +77,12 @@ CTkGallery(
     border_color: str | tuple[str, str] | None = None,
     # Dataset & Card Layout
     items: Sequence[Any] | None = None,
+    data: Any | None = None,
+    headers: Sequence[str] | None = None,
+    image_column: int | str | None = None,
+    label_column: int | str | None = None,
+    filter: Callable[[Any], bool] | None = None,
+    checked_only: bool = False,
     card_width: int = 180,
     card_height: int = 170,
     card_gap: int = 15,
@@ -121,7 +128,13 @@ CTkGallery(
 
 | Argument | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `items` | `Sequence[Any] \| None` | `None` | Flat sequence of card entries. Each entry accepts a `Path`/`str`, a `(path, label)` 2-tuple (`""` hides the label without shifting the thumbnail), or `None`/`""` for a blank tile. Replacing via `configure(items=...)` regenerates item IDs, clears selection/checks/hover, and resets vertical scroll to the top. |
+| `items` | `Sequence[Any] \| None` | `None` | Flat sequence of card entries (or 2D rows when `image_column` / `headers` is set). Cannot be passed together with `data=` (raises `ValueError`). Calling `configure(items=...)` resets the backing store in place (including when shared) and clears ticks, filter, sort, selection, and scroll position. |
+| `data` | `Any \| None` | `None` | Optional shared data from a `CTkTable` via `table.cget("data")` so both views stay live-synced. Cannot be passed together with `items=` (raises `ValueError`). See [Sharing Live Data with CTkTable](gallery_user_guide.md#8-sharing-live-data-with-ctktable). |
+| `headers` | `Sequence[str] \| None` | `None` | Optional column names for 2D rows (inherited automatically from the connected `CTkTable` when omitted). |
+| `image_column` | `int \| str \| None` | `None` | Column index or header name holding photo paths in 2D mode. When connected to a `CTkTable` or multi-column gallery and left `None`, defaults to `0`. |
+| `label_column` | `int \| str \| None` | `None` | Column index or header name supplying card labels in 2D mode. With `formatter` set too, that column's value is passed to `formatter`. |
+| `filter` | `Callable[[Any], bool] \| None` | `None` | Live item filter function. Hides cards where `filter(record)` returns `False` without losing ticks or sort state. |
+| `checked_only` | `bool` | `False` | When `True`, shows only checked cards (combines with `filter`). |
 | `card_width` | `int` | `180` | Fixed card width in unscaled pixels (clamped `>= 60`). Changing it clears the thumbnail cache. |
 | `card_height` | `int` | `170` | Fixed card height in unscaled pixels (clamped `>= 60`). Changing it clears the thumbnail cache. |
 | `card_gap` | `int` | `15` | Fixed left margin, top/bottom outer margins, vertical gap between rows, and **minimum** horizontal gap/trailing right margin in unscaled pixels (clamped `>= 0`). Leftover horizontal width stretches inter-column gaps and the trailing right margin equally until another column fits. |
@@ -139,7 +152,7 @@ CTkGallery(
 | `selection_mode` | `"single" \| "multiple" \| "none"` | `"single"` | `"single"` allows one selected card; `"multiple"` adds `Ctrl+Click`, `Shift+Click`, `Shift+Arrows`, and `Ctrl+A`; `"none"` disables selection (corner controls remain active). Raises `ValueError` for other strings. |
 | `selected_color` | `str \| tuple[str, str] \| None` | Theme `CTkButton.fg_color` | Fill and border color applied to selected cards and checked boxes. |
 | `selected_text_color` | `str \| tuple[str, str] \| None` | Theme `CTkButton.text_color` | Label text, focus ring, checkmark, and action icon color on selected cards. |
-| `on_select` | `Callable[[list[int]], None] \| None` | `None` | Fired when selection changes — via mouse click, keyboard navigation, `Escape`, `delete_items()`, or `select_item()`/`clear_selection(notify=True)`. Receives a sorted list of selected **display positions** (never `item_id`). |
+| `on_select` | `Callable[[list[int]], None] \| None` | `None` | Fired when selection changes — via mouse click, keyboard navigation, `Escape`, `delete_items()`, or `select_item()`/`deselect_item()`/`select_all()`/`clear_selection(notify=True)`. Receives a sorted list of selected **display positions** (never `item_id`). |
 | `on_double_click` | `Callable[[int], None] \| None` | `None` | Fired when double-clicking a card (including blank tiles) outside its top-strip controls. Receives the internal `item_id` (valid until deleted or replaced via `configure(items=...)`). Does not fire on `Enter`. |
 
 ### Top-Strip Controls, Formatting & Cache
@@ -152,7 +165,7 @@ CTkGallery(
 | `on_check` | `Callable[[int, bool], None] \| None` | `None` | Fired when toggling a card checkbox. Signature: `(item_id: int, checked: bool) -> None`. |
 | `on_expand` | `Callable[[int], None] \| None` | `None` | Fired when clicking the expand icon. Signature: `(item_id: int) -> None`. |
 | `on_remove` | `Callable[[int], None] \| None` | `None` | Fired when clicking the remove icon. Signature: `(item_id: int) -> None`. |
-| `formatter` | `Callable[[Any], Any] \| None` | `None` | Function receiving the extracted image path (`str \| Path`) and returning the label string to show. Does not reload cached thumbnails when changed. |
+| `formatter` | `Callable[[Any], Any] \| None` | `None` | Label formatter returning the text to show (does not reload cached thumbnails when changed). In 1D mode, receives the extracted image path (`str \| Path`). In 2D mode, receives the `label_column` value when `label_column` is also set, or the full row record when `label_column` is omitted. |
 | `image_cache_size` | `int` | `256` | Maximum number of scaled `PhotoImage` thumbnails kept in memory (minimum `1`). Thumbnails load automatically in the background (see [Smooth Background Loading](gallery_user_guide.md#smooth-background-loading)); if you scroll back past older cards, they reload smoothly without freezing the window. |
 
 > **When top controls reload thumbnails:** Turning on the first top control (`checkboxes`, `expand_button`, or `remove_button`) makes room at the top of each card, which shrinks the photo area and reloads thumbnails at the new size. Adding or removing another control while that top strip is already visible keeps the cached thumbnails as-is.
@@ -170,24 +183,39 @@ CTkGallery(
 
 ### Data & Item Identity
 
+- **`visible_count -> int`** / **`total_count -> int`**  
+  Read-only properties reporting visible cards (after filtering) and total stored cards (including hidden ones).
 - **`get(index: int | None = None) -> Any`**  
-  Returns the item at display position `index`, or a shallow copy of the full item list when `index` is `None`.
+  Returns the visible item at display position `index`, or a shallow copy of visible items in display order when `index` is `None`.
+- **`get_all() -> list[Any]`**  
+  Returns a copy of **all** stored items (including hidden ones) in baseline storage order.
 - **`get_item(index: int) -> Any`**  
   Returns the raw item value at display position `index`. Raises `IndexError` if out of range.
 - **`get_displayed_label(index: int) -> str`**  
-  Returns the label string currently displayed beneath the card at `index` (applying `formatter`, explicit tuple label, or filename fallback), even when no `formatter` is set.
+  Returns the label string currently displayed beneath the card at `index` (applying `label_column`, `formatter`, explicit tuple label, or filename fallback).
 - **`get_item_id(display_item: int | Sequence[int]) -> int | list[int]`**  
   Translates one display position (or a `list`, `tuple`, or `set` of positions) into internal `item_id` values (valid until deleted or replaced via `configure(items=...)`).
-- **`get_item_index(item_id: int | Sequence[int]) -> int | list[int]`**  
-  Translates one internal `item_id` (or a `list`, `tuple`, or `set` of IDs) into current display positions (`int` indexes, not item values). Raises `IndexError` if an ID is not found.
+- **`get_item_index(item_id: int | Sequence[int]) -> int | None | list[int | None]`**  
+  Translates internal `item_id`(s) into current visible display positions. Returns `None` for items hidden by an active filter, and raises `IndexError` only for deleted or invalid IDs.
 - **`get_item_by_id(item_id: int) -> Any`**  
-  Returns the item value associated with internal `item_id`. Raises `IndexError` if not found.
-- **`insert_item(index: int | None = None, item: Any = None) -> int`**  
-  Inserts `item` at display position `index` (or appends when `index` is `None` or past the end), shifts selection indexes forward, redraws, and returns the inserted display position.
+  Returns the stored item associated with `item_id` even when hidden by a filter. Raises `IndexError` if deleted or invalid.
+- **`insert_item(index: int | None = None, item: Any = None) -> int | None`**  
+  Inserts `item` at display position `index` (or appends when `index` is `None`). Returns the new visible display position, or `None` if an active filter immediately hides it.
 - **`update_item(index: int, item: Any) -> None`**  
-  Replaces the item at display position `index` while preserving its internal `item_id`. If the new value is blank (`None` / `""`), any active checkmark for that item is cleared.
+  Replaces the item at display position `index` while preserving its internal `item_id`. If the resulting image cell is blank (`None` / `""`), any active checkmark for that item is cleared.
 - **`delete_items(item_indexes: list[int] | set[int] | int) -> None`**  
-  Deletes one or more items by display position, shifts selection and hover state cleanly, clamps vertical scroll, redraws, and invokes `on_select`.
+  Deletes one or more visible items permanently (clearing sort/filter never restores them), updates selection and hover state cleanly, clamps vertical scroll, redraws, and invokes `on_select`.
+
+### Filtering & Sorting
+
+- **`set_filter(predicate: Callable[[Any], bool] | None) -> None`** / **`clear_filter() -> None`** / **`get_filter()`**  
+  Sets, clears (including `checked_only`), or inspects the live item filter. Hidden cards lose selection immediately while keeping their checkmarks.
+- **`set_checked_only(enabled: bool) -> None`** / **`get_checked_only() -> bool`**  
+  Shows only checked cards (combines with `filter`).
+- **`sort_by(key: int | str | Callable[[Any], Any] | None = None, ascending: bool = True) -> None`**  
+  Sorts cards without replacing items or losing checkmarks. With `key=None`: sorts 1D photos by displayed label or filename (keeping blank tiles at the end in both directions), or sorts 2D rows by `label_column` if set and otherwise `image_column` (default `0`). Raises `IndexError` if a header name string is not found.
+- **`clear_sort() -> None`** / **`commit_sort() -> None`** / **`get_sort_state() -> tuple[int | Callable[[Any], Any] | None, bool]`**  
+  Clears sorting (keeping any active filter), commits sort order across all stored records (including hidden ones), or returns `(sort_target, is_ascending)`.
 
 ### Selection & Navigation
 
@@ -207,13 +235,15 @@ CTkGallery(
 ### Checkboxes
 
 - **`get_checked_items() -> list[int]`**  
-  Returns checked display positions in current visual order.
+  Returns checked visible display positions in current visual order.
+- **`get_checked_ids(visible_only: bool = False) -> list[int]`**  
+  Returns checked permanent item IDs (all stored items by default, or only visible ones when `visible_only=True`).
 - **`is_item_checked(index: int) -> bool`**  
-  Returns whether the card at display position `index` is checked.
+  Returns whether the visible card at display position `index` is checked.
 - **`set_item_checked(index: int, checked: bool, notify: bool = False, redraw: bool = True) -> None`**  
-  Sets the checkbox state for the card at `index`. Fires `on_check(item_id, checked)` when `notify=True`. Note: does not block marking blank (`None` / `""`) tiles checked in memory even though no checkbox is drawn on them.
-- **`clear_checked_items(redraw: bool = True) -> None`**  
-  Unchecks every card in the gallery.
+  Sets the checkbox state for the visible card at `index`. Checking a blank (`None` / `""`) card is ignored. Fires `on_check(item_id, checked)` when `notify=True`.
+- **`clear_checked_items(visible_only: bool = False, redraw: bool = True) -> None`**  
+  Unchecks all cards (visible and hidden) by default. Pass `visible_only=True` to keep ticks on hidden cards.
 
 ### Formatting & Image Cache
 
