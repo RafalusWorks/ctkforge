@@ -2222,6 +2222,104 @@ def test_ctrl_c_shortcut_and_clipboard() -> None:
         root.destroy()
 
 
+def test_rough_edge_fixes_formatters_selection_checks_sort_and_macos() -> None:
+    """Verify formatter persistence, target-guarded selection, deselect_cell, image-only checks, regex numeric sort, and macOS bindings."""
+    from unittest.mock import patch
+
+    root = ctk.CTk()
+    root.withdraw()
+    events: list[Any] = []
+    check_events: list[tuple[int, int, bool]] = []
+    table = CTkTable(
+        root,
+        headers=["ID", "Label", "Price", "Photo"],
+        values=[
+            ["Item 10 v2", "Alpha", "$1,420.50", "a.png"],
+            ["Item 2 v9", "Beta", "v1.2.3", "b.png"],
+            ["-50kg", "Gamma", "N/A", "c.png"],
+        ],
+        column_types={"Photo": "image"},
+        selection_target="row",
+        selection_mode="multiple",
+        on_select=lambda items: events.append(items),
+        on_image_check=lambda row_id, col, checked: check_events.append((row_id, col, checked)),
+        sort_key={"ID": "int", "Price": "float"},
+        formatters={"default": lambda v: f"<{v}>"},
+    )
+    table.pack()
+    root.update()
+    try:
+        # 1. set_column_formatter() persists across configure(headers=...)
+        table.set_column_formatter("Label", lambda v: str(v).upper())
+        assert table.get_displayed_cell(0, "Label") == "ALPHA"
+        table.configure(headers=["ID", "Label", "Cost", "Photo"])
+        assert table.get_displayed_cell(0, "Label") == "ALPHA"
+        assert table.get_displayed_cell(0, "Cost") == "<$1,420.50>"
+
+        # Removing override falls back to default and stays removed after header reconfigure
+        table.set_column_formatter("Label", None)
+        table.configure(headers=["ID", "Label", "Price", "Photo"])
+        assert table.get_displayed_cell(0, "Label") == "<Alpha>"
+
+        # 2. Target-guarded selection & deselect_cell()
+        events.clear()
+        table.select_cell(0, 1)  # ignored in row mode
+        table.deselect_cell(0, 1)  # ignored in row mode
+        assert table.get_selected_rows() == []
+        assert table.get_selected_cells() == []
+        assert events == []
+
+        table.select_row(0)
+        assert table.get_selected_rows() == [0]
+        table.deselect_row(0)
+        assert table.get_selected_rows() == []
+
+        table.configure(selection_target="cell")
+        events.clear()
+        table.select_row(0)  # ignored in cell mode
+        table.deselect_row(0)  # ignored in cell mode
+        assert table.get_selected_cells() == []
+        assert events == []
+
+        table.select_cell(0, 1)
+        table.select_cell(1, 2)
+        assert table.get_selected_cells() == [(0, 1), (1, 2)]
+        table.deselect_cell(0, 1)
+        assert table.get_selected_cells() == [(1, 2)]
+
+        # 3. macOS Command-a / Command-c bindings on darwin
+        bound_sequences: list[str] = []
+
+        class _FakeCanvas:
+            def bind(self, sequence: str, _func: Any) -> None:
+                bound_sequences.append(sequence)
+
+        with patch("ctkforge.table.keyboard_router.sys.platform", "darwin"):
+            table._keyboard_router.bind_to(_FakeCanvas())  # type: ignore[arg-type]
+        assert "<Command-a>" in bound_sequences
+        assert "<Command-c>" in bound_sequences
+
+        # 4. set_cell_checked() is a no-op on non-image columns
+        check_events.clear()
+        table.set_cell_checked(0, "Label", True, notify=True)
+        assert table.get_checked_cells() == []
+        assert check_events == []
+
+        table.set_cell_checked(0, "Photo", True, notify=True)
+        assert table.get_checked_cells() == [(0, 3)]
+        assert len(check_events) == 1
+
+        # 5. Regex numeric sort extraction (no digit gluing)
+        table.sort_by(0, ascending=True)
+        assert [row[0] for row in table.get()] == ["-50kg", "Item 2 v9", "Item 10 v2"]
+
+        table.sort_by(2, ascending=True)
+        assert [row[2] for row in table.get()] == ["N/A", "v1.2.3", "$1,420.50"]
+    finally:
+        table.destroy()
+        root.destroy()
+
+
 if __name__ == "__main__":
     run_headless_tests()
     test_theme_color_pair_not_unpacked_as_columns()

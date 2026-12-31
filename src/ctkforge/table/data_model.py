@@ -4,12 +4,16 @@ Holds table records in memory and separates visual display order from actual sto
 order, allowing fast sorting without rearranging or mutating the original data list.
 """
 
+import re
 from collections.abc import Callable
 from typing import Any, Literal
 
 from ctkforge.thumbnail_cache import extract_image_sort_key
 
 SortKey = Literal["str", "int", "float", "iso_date"] | Callable[[Any], Any]
+
+_INT_PATTERN = re.compile(r"-?\d[\d,]*")
+_FLOAT_PATTERN = re.compile(r"-?(?:\d[\d,]*(?:\.\d+)?|\.\d+)")
 
 __all__ = ["SortKey", "TableDataModel"]
 
@@ -365,21 +369,19 @@ class TableDataModel:
             try:
                 return int(raw_val)
             except (ValueError, TypeError):
-                cleaned = "".join(ch for ch in str(raw_val) if ch.isdigit() or ch == "-")
-                try:
-                    return int(cleaned) if cleaned and cleaned != "-" else 0
-                except ValueError:
+                match = _INT_PATTERN.search(str(raw_val))
+                if match is None:
                     return 0
+                return int(match.group(0).replace(",", ""))
 
         if key == "float":
             try:
                 return float(raw_val)
             except (ValueError, TypeError):
-                cleaned = "".join(ch for ch in str(raw_val) if ch.isdigit() or ch in ".-")
-                try:
-                    return float(cleaned) if cleaned and cleaned not in (".", "-", ".-") else 0.0
-                except ValueError:
+                match = _FLOAT_PATTERN.search(str(raw_val))
+                if match is None:
                     return 0.0
+                return float(match.group(0).replace(",", ""))
 
         if key == "iso_date":
             return str(raw_val)

@@ -169,7 +169,7 @@ Additional `**kwargs` are forwarded to `ctk.CTkFrame`.
 | `values` | `list[list[Any]] \| None` | `None` | 2D list of row records representing the dataset. When `headers` is omitted, the length of the first row determines the column count. Replacing `values` via `configure(values=...)` resets all internal `row_id` values to `0..N-1` (rebuild any external `row_id` mapping dicts afterwards) and clears sort state, custom cell text colors, selection, and vertical scroll position. |
 | `show_columns` | `bool \| dict[int \| str, bool]` | `True` | *(Scoped Attribute)* Column visibility toggle. Accepts a boolean (e.g. `False`) or a dict for per-column overrides by index or header title (e.g. `{"default": True, 0: False, "Salary": False}`). Hidden columns are not displayed and are excluded from `copy_selection()`, though their data remains in `values` and `get()`. Omitting `"default"` in a dict reconfigure resets the baseline to `True`. Defaults to `True`. |
 | `column_widths` | `int \| str \| dict \| None` | `None` | *(Scoped Attribute)* Column widths in logical pixels or `"fill"` viewport-flex space. `"fill"` (and `None`) shares leftover canvas width across flexing columns — it does **not** fit to cell text (use `auto_fit_column()` / `auto_fit_columns()` for that). `"image"` columns ignore `"fill"` and default to a fixed `120` px width unless given an explicit int. Dragging any divider or calling `auto_fit_column()` / `auto_fit_columns()` freezes all flexing columns at their current pixel widths. |
-| `sort_key` | `str \| Callable \| dict \| None` | `None` | *(Scoped Attribute)* Key for column sorting (`"str"`, `"int"`, `"float"`, `"iso_date"`, or any custom `Callable`). `"iso_date"` compares plain `str(raw_val)` (no date parsing; works only for zero-padded ISO `YYYY-MM-DD` strings). `"int"` and `"float"` strip non-digit characters (except `-` and `.`), falling back to `0` / `0.0`. `configure(sort_key=...)` replaces previous rules (`None` resets to `"str"`), does **not** re-sort until the next sort action, and `cget("sort_key")` always returns a dict with `"default"`. |
+| `sort_key` | `str \| Callable \| dict \| None` | `None` | *(Scoped Attribute)* Key for column sorting (`"str"`, `"int"`, `"float"`, `"iso_date"`, or any custom `Callable`). `"iso_date"` compares plain `str(raw_val)` (no date parsing; works only for zero-padded ISO `YYYY-MM-DD` strings). `"int"` and `"float"` extract the first numeric value (allowing commas, sign, and decimals), falling back to `0` / `0.0`. `configure(sort_key=...)` replaces previous rules (`None` resets to `"str"`), does **not** re-sort until the next sort action, and `cget("sort_key")` always returns a dict with `"default"`. |
 | `cell_alignment` | `str \| dict \| None` | `None` | *(Scoped Attribute)* Body cell horizontal alignment (`"left"`, `"center"`, `"right"`). Defaults to `"left"` for text columns and `"center"` for image-column labels when `None` or omitted from a dict. Passing a single string (e.g. `"left"`) overrides image columns too. Distinct from `header_alignment`. |
 | `text_color` | `str \| tuple[str, str] \| dict \| None` | `None` | *(Scoped Attribute)* Cell text color. Accepts a single color or `(light, dark)` tuple (e.g. `"#2ecc71"` or `("gray10", "#DCE4EE")`) or a dict for per-column overrides by index or header title (e.g. `{"default": ("gray10", "#DCE4EE"), 3: "#2ecc71", "Status": "#2ecc71"}`). Defaults to theme label text color. |
 | `font` | `tuple \| CTkFont \| str \| dict \| None` | `None` | *(Scoped Attribute)* Font for table body cells (accepts a font tuple, `CTkFont`, or shortcuts `"bold"`, `"italic"`, `"bold italic"`). Accepts a single font (e.g. `"italic"`) or a dict for per-column overrides by index or header title (e.g. `{"default": ("Arial", 12), 1: "bold", "Name": "bold"}`). Defaults to active theme font (`CTkFont()`). |
@@ -206,7 +206,7 @@ table = CTkTable(
 | `on_image_expand` | `Callable[[int, int], None] \| None` | `None` | Callback fired when a user clicks the upper-right expand icon (`⤢`): `def on_expand(row_id, col): ...`. `row_id` is `CTkTable`'s internal row identifier. |
 | `on_image_remove` | `Callable[[int, int], None] \| None` | `None` | Callback fired when a user clicks the upper-right remove icon (`×`): `def on_remove(row_id, col): ...`. `row_id` is `CTkTable`'s internal row identifier. |
 | `on_cell_double_click` | `Callable[[int, int], None] \| None` | `None` | Callback fired on mouse double-click of any **non-editable** cell (including image columns): `def on_double_click(row_id, col): ...`. Suppressed on editable cells (which open the inline editor instead) and on checkbox/action icons. `row_id` is `CTkTable`'s internal row identifier, not a database primary key. |
-| `copyable` | `bool` | `False` | Enables or disables the interactive `Ctrl+C` keyboard shortcut (`Cmd+C` is not bound). Copy-only (`Ctrl+V` paste is not supported). Disabled by default. Programmatic `copy_selection()` always works regardless of this flag. In both row and cell modes it copies visible columns only (formatted text / image label), excluding hidden columns and trailing surplus values. |
+| `copyable` | `bool` | `False` | Enables or disables the interactive `Ctrl+C` keyboard shortcut (`Cmd+C` on macOS). Copy-only (`Ctrl+V` paste is not supported). Disabled by default. Programmatic `copy_selection()` always works regardless of this flag. In both row and cell modes it copies visible columns only (formatted text / image label), excluding hidden columns and trailing surplus values. |
 
 ### In-Place Cell Editing & Formatting
 
@@ -338,7 +338,7 @@ display_text = table.get_displayed_cell(0, "Progress")  # e.g. "[=====     ]"
 ```
 
 #### `.set_column_formatter(column: int | str, formatter: Callable | None, redraw: bool = True) -> None`
-Assigns or removes a per-column display formatter. Passing `formatter=None` removes only the per-column override — if a default formatter was configured (via `formatters=func` or `formatters={"default": func}`), the column falls back to that default instead of plain `str()`. Runtime changes made here are not persisted in `_raw_formatters`, so a later `configure(headers=...)` will revert them to the last `formatters` config.
+Assigns or removes a per-column display formatter. Passing `formatter=None` removes only the per-column override — if a default formatter was configured (via `formatters=func` or `formatters={"default": func}`), the column falls back to that default instead of plain `str()`. Runtime changes made here persist across subsequent `configure(headers=...)` calls.
 ```python
 table.set_column_formatter("Progress", lambda v: f"[{'=' * (v // 10):<10}]")
 table.set_column_formatter("Price", lambda v: f"${v:,.2f}")
@@ -431,7 +431,7 @@ name = table.get_cell(0, 1)  # "Ada Lovelace"
 #### `.get_selected_rows() -> list[int]`
 Returns a sorted list of display row indexes covered by the current selection, in both selection modes.
 - In row selection mode (`selection_target="row"`): returns all selected rows.
-- In cell selection mode (`selection_target="cell"`): returns the unique sorted row indexes containing selected cells (plus any row added via `select_row()`).
+- In cell selection mode (`selection_target="cell"`): returns the unique sorted row indexes containing selected cells.
 ```python
 selected_rows = table.get_selected_rows()  # e.g. [0, 2]
 ```
@@ -439,27 +439,33 @@ selected_rows = table.get_selected_rows()  # e.g. [0, 2]
 #### `.get_selected_cells() -> list[tuple[int, int]]`
 Returns a sorted list of `(row, col)` cell coordinates covered by the current selection, in both selection modes.
 - In cell selection mode (`selection_target="cell"`): returns all explicitly selected cells.
-- In row selection mode (`selection_target="row"`): expands each selected row across all visible columns (excluding hidden `show_columns`), plus any cell added via `select_cell()`.
+- In row selection mode (`selection_target="row"`): expands each selected row across all visible columns (excluding hidden `show_columns`).
 ```python
 selected_cells = table.get_selected_cells()  # e.g. [(0, 1), (0, 2)]
 ```
 
 #### `.select_row(row_index: int, notify: bool = True) -> None`
-Selects a row by its display index: replaces selection in `"single"` mode, **adds** to selection in `"multiple"` mode, and no-ops in `"none"` mode. Does not guard against `selection_target="cell"`.
+Selects a row by its display index: replaces selection in `"single"` mode, **adds** to selection in `"multiple"` mode, and no-ops in `"none"` mode or when `selection_target != "row"`.
 ```python
 table.select_row(0)
 ```
 
 #### `.deselect_row(row_index: int, notify: bool = True) -> None`
-Removes a specific row from the row selection set. (There is currently no `deselect_cell()` counterpart; use `clear_selection()` in cell mode.)
+Removes a specific row from the row selection set. No-ops when `selection_target != "row"`.
 ```python
 table.deselect_row(0)
 ```
 
 #### `.select_cell(row_index: int, col_index: int, notify: bool = True) -> None`
-Selects a cell at `(row_index, col_index)`: replaces selection in `"single"` mode, **adds** to selection in `"multiple"` mode, and no-ops in `"none"` mode. Does not guard against `selection_target="row"`.
+Selects a cell at `(row_index, col_index)`: replaces selection in `"single"` mode, **adds** to selection in `"multiple"` mode, and no-ops in `"none"` mode or when `selection_target != "cell"`.
 ```python
 table.select_cell(2, 3)
+```
+
+#### `.deselect_cell(row_index: int, col_index: int, notify: bool = True) -> None`
+Removes a specific cell from the cell selection set. No-ops when `selection_target != "cell"`.
+```python
+table.deselect_cell(2, 3)
 ```
 
 #### `.select_all(notify: bool = True) -> None`
@@ -487,7 +493,7 @@ is_marked = table.is_cell_checked(0, "Photo")
 ```
 
 #### `.set_cell_checked(row_index: int, col_index: int | str, checked: bool, notify: bool = False, redraw: bool = True) -> None`
-Sets the checked state for a specific cell's checkbox. Note: the underlying data model does not restrict `is_cell_checked()` / `set_cell_checked()` to image columns, so non-image cells can be marked checked in memory even though no checkbox is rendered on them.
+Sets the checked state for a specific image cell's checkbox. No-ops on non-image columns.
 ```python
 table.set_cell_checked(0, "Photo", True)
 ```

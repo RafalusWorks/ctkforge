@@ -1,5 +1,6 @@
 """Turns keyboard presses on the table body into focus moves, selections, edits, and copying."""
 
+import sys
 import tkinter as tk
 from collections.abc import Callable
 from typing import Any
@@ -79,6 +80,9 @@ class KeyboardRouter:
         canvas.bind("<End>", self._on_end)
         canvas.bind("<Control-a>", self._on_select_all)
         canvas.bind("<Control-c>", self._on_copy_shortcut)
+        if sys.platform == "darwin":
+            canvas.bind("<Command-a>", self._on_select_all)
+            canvas.bind("<Command-c>", self._on_copy_shortcut)
         canvas.bind("<space>", self._on_space)
         canvas.bind("<Escape>", self._on_escape_key)
 

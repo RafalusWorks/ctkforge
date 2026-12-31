@@ -217,32 +217,36 @@ class SelectionManager:
                     all_cells.add((r, c))
             self._selected_cells = all_cells
 
-    def select_row(self, row_index: int, total_rows: int) -> None:
-        """Select a single row by its visual row index."""
+    def select_row(self, row_index: int, total_rows: int) -> bool:
+        """Select a single row by its visual row index. Returns False when ignored by target or mode."""
         if not (0 <= row_index < total_rows):
             raise IndexError(f"Row index {row_index} out of range [0, {total_rows})")
 
-        if self._mode == "none":
-            return
+        if self._target != "row" or self._mode == "none":
+            return False
         if self._mode == "single":
             self._selected_rows = {row_index}
         else:
             self._selected_rows.add(row_index)
         self._focused_row = row_index
+        return True
 
-    def deselect_row(self, row_index: int) -> None:
-        """Remove a row from the current selection."""
+    def deselect_row(self, row_index: int) -> bool:
+        """Remove a row from the current selection. Returns False outside 'row' target mode."""
+        if self._target != "row":
+            return False
         self._selected_rows.discard(row_index)
+        return True
 
-    def select_cell(self, row_index: int, col_index: int, total_rows: int, total_cols: int) -> None:
-        """Select a single cell by its row and column coordinates."""
+    def select_cell(self, row_index: int, col_index: int, total_rows: int, total_cols: int) -> bool:
+        """Select a single cell by its row and column coordinates. Returns False when ignored by target or mode."""
         if not (0 <= row_index < total_rows):
             raise IndexError(f"Row index {row_index} out of range [0, {total_rows})")
         if not (0 <= col_index < total_cols):
             raise IndexError(f"Column index {col_index} out of range [0, {total_cols})")
 
-        if self._mode == "none":
-            return
+        if self._target != "cell" or self._mode == "none":
+            return False
         cell = (row_index, col_index)
         if self._mode == "single":
             self._selected_cells = {cell}
@@ -250,6 +254,14 @@ class SelectionManager:
             self._selected_cells.add(cell)
         self._focused_row = row_index
         self._focused_col = col_index
+        return True
+
+    def deselect_cell(self, row_index: int, col_index: int) -> bool:
+        """Remove a cell from the current selection. Returns False outside 'cell' target mode."""
+        if self._target != "cell":
+            return False
+        self._selected_cells.discard((row_index, col_index))
+        return True
 
     def adjust_indexes_after_insert(self, insert_display_pos: int) -> None:
         """Shift selected row and cell positions down when a new row is inserted."""

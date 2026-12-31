@@ -2,6 +2,21 @@
 
 All notable changes to `ctkforge` are documented here.
 
+## [Unreleased]
+
+### Added
+- `CTkTable`: Added `deselect_cell(row_index, col_index, notify=True)` to match `deselect_row()`.
+- `CTkTable`: Bound `<Command-c>` and `<Command-a>` on macOS (`darwin`) alongside `<Control-c>` and `<Control-a>`.
+
+### Changed
+- `CTkTable`: `select_row()` / `deselect_row()` now no-op outside `selection_target="row"`, and `select_cell()` / `deselect_cell()` now no-op outside `selection_target="cell"` (without firing `on_select`).
+- `CTkTable`: `set_cell_checked()` now no-ops on non-image columns instead of storing hidden checked state in memory.
+- `CTkTable`: `sort_key="int"` and `sort_key="float"` now extract the first numeric token via regex instead of concatenating all digits across the string (e.g. `"Item 10 v2"` now sorts as `10` instead of `102`).
+
+### Fixed
+- `CTkTable`: `set_column_formatter()` now updates stored formatter rules so runtime changes persist across `configure(headers=...)`.
+- Docs: Synced `docs/table_user_guide.md` with `docs/table.md` and actual behavior (`header_sortable` reconfigure semantics, image callbacks in the Callback Identifier Reference, and mouse/Shift selection controls).
+
 ## [0.6.0] - 2026-12-30
 
 ### Changed

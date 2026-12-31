@@ -41,9 +41,9 @@ Practical guide for building, styling, sorting, and editing data with the Custom
 
 ### Determining Columns & Headers
 
-`CTkTable` determines its active column count dynamically without requiring a separate column count parameter:
+`CTkTable` figures out how many columns to show automatically — you never have to pass a separate column count:
 
-* **From `headers` (Primary)**: The number of items in `headers` sets the column count. Accepts a sequential list (`["ID", "Name", "Role"]`) or a dictionary for sparse definitions (`{0: "ID", 2: "Role"}`). Unmentioned columns default to `""` (or the optional `"default"` key). Trailing values exceeding the column count remain in the dataset but are hidden from display.
+* **From `headers` (Primary)**: The number of items in `headers` sets the column count. Accepts a sequential list (`["ID", "Name", "Role"]`) or a dictionary for sparse definitions (`{0: "ID", 2: "Role"}`). Unmentioned columns default to `""` (or the optional `"default"` key). Extra values past the last column stay in your data, but aren't shown on screen.
 * **From `values` (Fallback)**: When `headers` is omitted or `None`, the length of the first data row (`values[0]`) sets the column count.
 * **Empty Table**: If neither `headers` nor `values` is supplied, the table initializes with `0` columns.
 * **Column Visibility (`show_columns`)**: Control whether all columns or specific columns are displayed. Accepts a boolean (`show_columns=True` or `False`) or a scoped dictionary with header titles or column indexes (`show_columns={"default": True, "Salary": False, 0: False}`). Hidden columns are not displayed, but their data remains in the table.
@@ -78,7 +78,10 @@ table4.configure(show_columns={"Salary": True, "Department": False})
 ### Column Widths & Auto-Fitting
 
 Column sizing is controlled via the scoped attribute `column_widths`:
-* **`"fill"` (Default)**: Evenly distributes available viewport width across columns and flexes with window resizing. It does **not** fit columns to cell text (use `auto_fit_column()` / `auto_fit_columns()` for that). `"image"` columns ignore `"fill"` and default to a fixed `120` px width unless given an explicit integer. The moment any column is manually dragged or auto-fitted, all flexing columns freeze at their current rendered pixel widths—expanding a column pushes trailing columns to the right into the horizontal scroll area rather than squishing neighboring columns.
+* **`"fill"` (Default)**: Splits the available table width evenly across columns and grows or shrinks when you resize the window.
+  * It does **not** size columns to fit text — use `auto_fit_column()` or `auto_fit_columns()` for that.
+  * `"image"` columns ignore `"fill"` and stay at `120` px wide unless you give them a fixed number.
+  * Once you drag a column divider or call auto-fit, all `"fill"` columns lock at their current pixel widths. Widening one column then pushes the columns after it into the horizontal scroll area instead of squishing them.
 * **Integer Pixel Width**: Assigns a fixed pixel width across all columns (e.g. `column_widths=120`).
 * **Dictionary Override**: Configures specific column widths by header title, column index, or both, with an optional `"default"` fallback:
   ```python
@@ -227,7 +230,11 @@ table = CTkTable(
   * `"none"`: Disables interactive and visual selection completely (suitable for read-only status monitors and logs).
 
 > [!NOTE]
-> `get_selected_rows()` and `get_selected_cells()` both work across target modes: in `"cell"` mode `get_selected_rows()` returns the unique sorted row indexes of selected cells, and in `"row"` mode `get_selected_cells()` expands selected rows to their visible columns. `select_all()` is a no-op outside `"multiple"` mode. `select_row()` and `select_cell()` replace selection in `"single"` mode and **add** to it in `"multiple"` mode. Changing `selection_target` clears active selection and focus.
+> - `get_selected_rows()` and `get_selected_cells()` work in both modes: in `"cell"` mode, `get_selected_rows()` gives you the unique rows that have selected cells; in `"row"` mode, `get_selected_cells()` returns every visible cell in the selected rows.
+> - `select_row()` / `deselect_row()` only work in `"row"` mode, and `select_cell()` / `deselect_cell()` only work in `"cell"` mode (otherwise they do nothing).
+> - In `"single"` mode, `select_row()` and `select_cell()` replace the current selection. In `"multiple"` mode, they **add** to it.
+> - `select_all()` only works in `"multiple"` mode (it does nothing in `"single"` or `"none"` mode).
+> - Changing `selection_target` clears the current selection and focus.
 
 ### Reading & Modifying Selection State
 
@@ -267,7 +274,7 @@ Set `copyable=True` to enable clipboard export:
 table = CTkTable(app, copyable=True)
 ```
 
-* **Keyboard Shortcut**: Press **`Ctrl + C`** while focused on the table to copy selected items to the clipboard (`Cmd + C` is not bound on macOS). Copy-only — `Ctrl + V` (paste) is not supported.
+* **Keyboard Shortcut**: Press **`Ctrl + C`** (**`Cmd + C`** on macOS) while focused on the table to copy selected items to the clipboard. Copy-only — `Ctrl + V` (paste) is not supported.
 * **Always-On Method**: `copyable` only gates the `Ctrl + C` keyboard shortcut; programmatic `table.copy_selection()` always works even when `copyable=False`. If nothing is selected, `copy_selection()` falls back to copying the focused cell.
 * **Formatted & Image Text**: Formatted columns copy their formatted string (not the raw value), and image columns copy their label text (not the image file or pixels).
   ```text
@@ -275,7 +282,7 @@ table = CTkTable(app, copyable=True)
   ```
 * **Format**: Data is formatted as standard Tab-Separated Values (TSV) with newlines, enabling clean pastes directly into Microsoft Excel, Google Sheets, or text editors.
 * **Row vs. Cell Copy Scope**:
-  * In **row mode** (`selection_target="row"`): copies **visible columns only** — hidden columns (`show_columns={...}`) and extra surplus fields beyond the visible columns are excluded. Missing items in short rows export as empty strings (keeping TSV columns aligned) without calling formatters.
+  * In **row mode** (`selection_target="row"`): copies **visible columns only** — hidden columns (`show_columns={...}`) and extra values past the visible columns are left out. Missing items in short rows export as empty strings (keeping TSV columns aligned) without calling formatters.
   * In **cell mode** (`selection_target="cell"`): copies explicitly selected **visible** cells (hidden columns are skipped; missing items in short rows export as empty strings without calling formatters).
   * When all columns are hidden (`show_columns=False`), `copy_selection()` returns `""` and leaves the clipboard unchanged.
 * **Programmatic Copy**: Call `table.copy_selection()` to export the TSV string in code:
@@ -300,7 +307,8 @@ Control click sorting globally or per column via the scoped attribute `header_so
 * `header_sortable={0: False}`: All columns sortable except column 0.
 * `header_sortable={"default": False, 2: True}`: All columns locked except column 2.
 
-> When reconfiguring with a dictionary, omitting `"default"` preserves the active baseline.
+> [!NOTE]
+> Calling `configure(header_sortable=...)` throws away the old sorting rules and replaces them with the new ones. If you pass a dictionary without `"default"`, every column you don't list goes back to being sortable (`True`).
 
 #### Programmatic Sorting API
 Disabling header clicks only restricts user mouse interactions. You can sort any column programmatically:
@@ -339,8 +347,8 @@ table = CTkTable(
 | Key | Comparison Mode | Example Transformation | Fallback |
 | :--- | :--- | :--- | :--- |
 | `"str"` *(default)* | Case-insensitive alphabetical | `"Alice"`, `"bob"` → `"alice"`, `"bob"` | `""` |
-| `"int"` | Strips non-digit chars (except `-`), compares integers | `"$1,420"`, `"-50kg"` → `1420`, `-50` (caution: `"Item 10 v2"` → `102`) | `0` |
-| `"float"` | Strips non-digit chars (except `.` and `-`), compares floats | `"£1,420.50"`, `"99.9%"` → `1420.50`, `99.9` | `0.0` |
+| `"int"` | Extracts the first integer (allowing commas and `-`) | `"$1,420"`, `"-50kg"`, `"Item 10 v2"` → `1420`, `-50`, `10` | `0` |
+| `"float"` | Extracts the first number (allowing commas, `-`, and `.`) | `"£1,420.50"`, `"99.9%"`, `"v1.2.3"` → `1420.50`, `99.9`, `1.2` | `0.0` |
 | `"iso_date"` | Plain `str(raw_val)` comparison (no date parsing) | `"2026-03-15"` < `"2026-10-23"` (ISO `YYYY-MM-DD` only) | `""` |
 
 > [!NOTE]
@@ -381,10 +389,13 @@ table = CTkTable(
 * **Trigger**: Double-click any cell or press **`Enter`** on a focused cell.
 * **Commit**: Press **`Enter`** or click outside the cell (`FocusOut`).
 * **Cancel**: Press **`Escape`** to discard changes.
-* **Sort Safety**: Committing an interactive edit to a cell in the actively sorted column permanently commits the sort (`commit_sort()`), clearing the header arrow so the row stays in place (`clear_sort()` can no longer restore the earlier order). Programmatic updates via `update_cell()` and `update_row()` re-sort automatically instead.
+* **Sort Safety**: If you edit a cell in the column the table is currently sorted by, the table locks the current row order (`commit_sort()`) and clears the header arrow so your edited row doesn't jump away. After that, `clear_sort()` can no longer bring back the older order. Updating data from code with `update_cell()` or `update_row()` re-sorts automatically instead.
 
 #### Commit Callback (`on_cell_edit`)
-Hook into edit commits to trigger database syncs or validations. `row_id` is `CTkTable`'s internal sequential identifier—not your database primary key. Lock the key column (`editable={"default": True, "ID": False}`) so users cannot alter it, then read it with `get_row_by_id(row_id)` (or keep your own `dict` mapping `row_id` to your key). Optionally pass `show_columns={"ID": False}` to hide the column.
+Use `on_cell_edit` to save edits to your database or validate new values:
+* `row_id` is `CTkTable`'s own internal row number — **not** your database primary key.
+* To find your real database key, lock the ID column (`editable={"default": True, "ID": False}`) and read it with `get_row_by_id(row_id)`, or keep your own dict mapping `row_id` to your key.
+* You can also hide the ID column from the screen with `show_columns={"ID": False}`.
 
 ```python
 def handle_cell_edit(row_id: int, col: int, old_val: str, new_val: str) -> None:
@@ -410,7 +421,7 @@ table.bind("<F2>", lambda _event: table.edit_focused_cell())
 
 ### Column Formatters & Visual Presentation
 
-Column formatters transform how raw data is visually presented on screen and exported to clipboard without mutating the underlying dataset. This preserves accurate numeric sorting and database synchronization.
+Column formatters change how values look on screen and when copied, without changing the original data stored in the table. This keeps numeric sorting and database updates accurate.
 
 * **Scoped Attribute**: Accepts a single function or a dictionary keyed by column indices or header titles.
 * **Read-Only by Default**: Formatted columns automatically disable in-place cell editing to prevent visual strings from corrupting numeric or structured data. To override and allow editing, explicitly pass `editable={"Column": True}`.
@@ -448,7 +459,11 @@ table.clear_column_formatters()
 ```
 
 > [!NOTE]
-> Calling `set_column_formatter(col, None)` removes only that column's override — if a default formatter is set (`formatters=func` or `formatters={"default": func}`), the column falls back to the default. A later `configure(headers=...)` also replays the last `formatters` dict passed to `CTkTable()` / `configure()` and overwrites runtime `set_column_formatter()` changes.
+> Calling `set_column_formatter(col, None)` only clears that column's own formatter. If you set a default formatter (`formatters=func` or `formatters={"default": func}`), the column falls back to that default.
+>
+> Formatters set with `set_column_formatter()` are kept when you later call `configure(headers=...)`:
+> - **Set by column name** (`set_column_formatter("Price", euro_fn)`): the table keeps looking for a column named `"Price"`. If you rename `"Price"` to `"Cost"`, the formatter stops working because `"Price"` no longer exists.
+> - **Set by column number** (`set_column_formatter(3, euro_fn)`): the formatter stays on column 3 even if you rename its header.
 
 ### Image Columns
 
@@ -458,8 +473,12 @@ Mark columns as `"image"` with `column_types` to display thumbnails stacked abov
 * **Cell Values**: Pass `str | Path` (displays the file name), `(path, label)` (`""` hides the label while keeping thumbnails aligned at the top), or `None` / `""` for a blank cell. Missing or unreadable files show a bundled broken-image placeholder.
 * **Dynamic Labels**: Use `set_column_formatter(...)` to switch labels without reloading thumbnails. On image columns, formatters receive the extracted path.
 * **Double-Click & Selection**: Single-click uses the `on_select` callback (passes display indexes). Mouse double-click on any **non-editable** cell (including image cells) calls `on_cell_double_click(row_id, col)`; editable cells swallow double-click to open the inline editor.
-* **Checkboxes**: Set `image_checkboxes=True` (global across all image columns) to show a clickable square in the upper-left corner above each non-blank thumbnail (including missing-image placeholders). Clicking the checkbox toggles it and calls `on_image_check(row_id, col, checked)` without changing selection; clicking the image or label selects normally. Read or reset marks with `get_checked_cells()`, `is_cell_checked()`, `set_cell_checked()`, and `clear_checked_cells()`.
-* **Action Icons**: Set `image_expand_button=True` (`⤢`) and/or `image_remove_button=True` (`×`) (global across all image columns) to show right-aligned mini icons in the upper-right corner above each non-blank thumbnail. When `image_remove_button` is `False`, the expand icon moves into the far-right corner. Both icons are **callback-only** (no built-in viewer or auto-delete): clicking either fires `on_image_expand(row_id, col)` or `on_image_remove(row_id, col)` without changing selection or toggling checkboxes.
+* **Checkboxes**: Set `image_checkboxes=True` to show a clickable checkbox in the top-left corner of every non-blank image cell (including missing-image placeholders).
+  * Clicking the checkbox toggles it and calls `on_image_check(row_id, col, checked)` without changing row/cell selection. Clicking the image or label selects normally.
+  * Read or change checkmarks from code with `get_checked_cells()`, `is_cell_checked()`, `set_cell_checked()`, and `clear_checked_cells()`.
+* **Action Icons**: Set `image_expand_button=True` (`⤢`) and/or `image_remove_button=True` (`×`) to show small icons in the top-right corner of every non-blank image cell.
+  * If `image_remove_button` is `False`, the expand icon slides over into the far-right corner.
+  * Both icons only trigger your callbacks (`on_image_expand(row_id, col)` and `on_image_remove(row_id, col)`). They do **not** open a viewer, delete the row, change selection, or toggle checkboxes on their own.
 * **Clipboard**: When `copyable=True`, `Ctrl+C` copies each visible image column's label text (file name, custom label, formatter output, or `""` for blank cells). Hidden image columns and trailing surplus fields are excluded in both row and cell modes.
 * **Sorting**: Defaults to case-insensitive file name; override with `sort_key` when needed.
 * **Cache Refresh**: Call `table.clear_image_cache()` after overwriting image files on disk.
@@ -545,9 +564,11 @@ table.set_header(1, "Full Name")
 
 `CTkTable` separates three distinct concepts:
 
-* **`display_row` (Display Order Index)**: A 0-based position in the full current display order (`0` is the first row in the dataset after sorting, even if scrolled down). Changes when sorting, inserting, or deleting rows—**not** when scrolling.
-* **`row_id` (Internal Row ID)**: A sequential integer (`0, 1, 2, ...`) assigned internally by `CTkTable` when each row is loaded or inserted. Independent of cell values, and stable for the lifetime of the current dataset across sorting, `clear_sort()`, `commit_sort()`, editing, inserting, and deleting (deleted IDs are not reused). Calling `configure(values=...)` replaces the dataset and resets all `row_id` values back to `0..N-1`.
-* **External Primary Key**: Managed by your application, not `CTkTable`. There is no built-in link between `row_id` and a database primary key. Lock the key column with `editable={"default": True, "ID": False}` and read it via `get_row_by_id(row_id)` (optionally hide it with `show_columns={"ID": False}`), or maintain your own `dict` mapping `row_id` to your key.
+* **`display_row` (Current Row Position)**: A 0-based row number in the table's current visual order (`0` is always the top row after sorting, even when you scroll down). It changes when you sort, insert, or delete rows — **not** when you scroll.
+* **`row_id` (Internal Row ID)**: A sequential number (`0, 1, 2, ...`) given to each row when it is loaded or inserted.
+  * It stays attached to that row even when you sort, edit, insert, or delete other rows (deleted IDs are never reused).
+  * Calling `configure(values=...)` replaces the whole dataset and starts numbering `row_id` from `0` again.
+* **External Primary Key**: Your app's own database key. `CTkTable` does not link `row_id` to your database automatically — lock your key column (`editable={"default": True, "ID": False}`) and read it with `get_row_by_id(row_id)` (optionally hide it with `show_columns={"ID": False}`), or keep your own dict mapping `row_id` to your key.
 
 > [!WARNING]
 > If you keep an external `dict` mapping `row_id` to database keys, rebuild it every time you call `configure(values=...)`. Resetting the dataset starts IDs at `0` again and can map old IDs to completely different records.
@@ -558,6 +579,9 @@ table.set_header(1, "Full Name")
 | :--- | :--- |
 | `on_select` | `display_row` (`list[int]` in `"row"` mode, `list[tuple[int, int]]` of `(display_row, col)` in `"cell"` mode) |
 | `on_cell_edit` | Internal `row_id` (`row_id, col, old_val, new_val`) |
+| `on_image_check` | Internal `row_id` (`row_id, col, checked`) |
+| `on_image_expand` | Internal `row_id` (`row_id, col`) |
+| `on_image_remove` | Internal `row_id` (`row_id, col`) |
 | `on_cell_double_click` | Internal `row_id` (`row_id, col`) |
 
 ```python
@@ -608,11 +632,16 @@ The following table summarizes all built-in mouse and keyboard interactions:
 | **`Left` / `Right`** | `<Left>`, `<Right>` | Move active focus across columns (in Cell mode). |
 | **`PageUp` / `PageDown`** | `<Prior>`, `<Next>` | Jump up or down by one visible page of rows. |
 | **`Home` / `End`** | `<Home>`, `<End>` | Jump directly to the first or last row. |
+| **`Shift + Navigation`** | `<Shift-Up/Down/Left/Right/Prior/Next/Home/End>` | Extend selection range while moving focus (in `"multiple"` mode). |
 | **`Space`** | `<space>` | Toggle selection on the highlighted item. |
 | **`Enter`** | `<Return>` | Open in-place cell editor (or commit active edit). |
 | **`Escape`** | `<Escape>` | Deselect all highlighted items (or cancel active edit). |
-| **`Ctrl + C`** | `<Control-c>` | Copy selected rows or cells to system clipboard as TSV. |
-| **`Ctrl + A`** | `<Control-a>` | Select all rows or cells in the table. |
+| **`Ctrl + C`** (`Cmd + C` on macOS) | `<Control-c>` / `<Command-c>` | Copy selected rows or cells to system clipboard as TSV. |
+| **`Ctrl + A`** (`Cmd + A` on macOS) | `<Control-a>` / `<Command-a>` | Select all rows or cells in the table. |
+| **`Cell / Row Click`** | `<Button-1>` | Select the clicked row or cell (replacing existing selection). |
+| **`Ctrl + Click`** | `<Control-Button-1>` | Toggle the clicked row or cell without clearing other selections (in `"multiple"` mode). |
+| **`Shift + Click`** | `<Shift-Button-1>` | Select a continuous range from the anchor to the clicked row or cell (in `"multiple"` mode). |
+| **`Cell Double-Click`** | `<Double-Button-1>` | Open in-place cell editor on editable cells, or fire `on_cell_double_click` on read-only cells. |
 | **`Mouse Wheel`** | `<MouseWheel>` | Scroll viewport vertically. |
 | **`Shift + Mouse Wheel`** | `<Shift-MouseWheel>` | Scroll viewport horizontally. |
 | **`Header Click`** | `<Button-1>` | Cycle column sort: Ascending (▲), Descending (▼), Clear. |

@@ -224,7 +224,7 @@ class CTkTable(ctk.CTkFrame):
         )
 
         # Value formatting rules
-        self._raw_formatters = formatters
+        self._raw_formatters = dict(formatters) if isinstance(formatters, dict) else formatters
         self._formatter_default: Callable[[Any], Any] | None = None
         self._formatter_cols: dict[int, Callable[[Any], Any]] = {}
         self._set_formatter_rules(formatters)
@@ -539,7 +539,7 @@ class CTkTable(ctk.CTkFrame):
         formatters: Callable[[Any], Any] | dict[int | str, Callable[[Any], Any]] | None,
     ) -> None:
         """Update column formatters, mapping header titles to logical column indexes."""
-        self._raw_formatters = formatters
+        self._raw_formatters = dict(formatters) if isinstance(formatters, dict) else formatters
         if callable(formatters):
             self._formatter_default = formatters
             self._formatter_cols.clear()
@@ -1062,23 +1062,34 @@ class CTkTable(ctk.CTkFrame):
         return self._selection_manager.get_selected_cells(self._layout_mgr.get_visible_columns())
 
     def select_row(self, row_index: int, notify: bool = True) -> None:
-        """Select a single row by display index."""
-        self._selection_manager.select_row(row_index, self._data_model.row_count)
+        """Select a single row by display index (no-op outside 'row' target mode)."""
+        if not self._selection_manager.select_row(row_index, self._data_model.row_count):
+            return
         if notify:
             self._notify_command()
         self._redraw()
 
     def deselect_row(self, row_index: int, notify: bool = True) -> None:
-        """Deselect a row by display index."""
-        self._selection_manager.deselect_row(row_index)
+        """Deselect a row by display index (no-op outside 'row' target mode)."""
+        if not self._selection_manager.deselect_row(row_index):
+            return
         if notify:
             self._notify_command()
         self._redraw()
 
     def select_cell(self, row_index: int, col_index: int, notify: bool = True) -> None:
-        """Select a single cell by display coordinates."""
+        """Select a single cell by display coordinates (no-op outside 'cell' target mode)."""
         total_cols = self._get_total_cols()
-        self._selection_manager.select_cell(row_index, col_index, self._data_model.row_count, total_cols)
+        if not self._selection_manager.select_cell(row_index, col_index, self._data_model.row_count, total_cols):
+            return
+        if notify:
+            self._notify_command()
+        self._redraw()
+
+    def deselect_cell(self, row_index: int, col_index: int, notify: bool = True) -> None:
+        """Deselect a cell by display coordinates (no-op outside 'cell' target mode)."""
+        if not self._selection_manager.deselect_cell(row_index, col_index):
+            return
         if notify:
             self._notify_command()
         self._redraw()
@@ -1137,10 +1148,12 @@ class CTkTable(ctk.CTkFrame):
         notify: bool = False,
         redraw: bool = True,
     ) -> None:
-        """Set whether a specific cell's checkbox is checked."""
+        """Set whether a specific image cell's checkbox is checked (no-op on non-image columns)."""
         c = self._style.resolve_col_index(col_index)
         if c is None:
             raise IndexError(f"Column '{col_index}' not found")
+        if not self._is_image_column(c):
+            return
         row_id = self._data_model.set_cell_checked(row_index, c, bool(checked))
         if notify and self.on_image_check is not None:
             self.on_image_check(row_id, c, bool(checked))
@@ -1289,10 +1302,33 @@ class CTkTable(ctk.CTkFrame):
             self._formatter_cols.pop(c, None)
         else:
             self._formatter_cols[c] = formatter
+        self._sync_raw_formatter_override(column, c, formatter)
         if not self._is_column_editable(c) and self.is_editing:
             self._cancel_edit()
         if redraw:
             self._redraw()
+
+    def _sync_raw_formatter_override(
+        self,
+        column_key: int | str,
+        resolved_col: int,
+        formatter: Callable[[Any], Any] | None,
+    ) -> None:
+        """Keep _raw_formatters aligned with runtime set_column_formatter() calls across header changes."""
+        if isinstance(self._raw_formatters, dict):
+            updated: dict[int | str, Any] = {}
+            for key, value in self._raw_formatters.items():
+                if key == "default" or self._style.resolve_col_index(key) != resolved_col:
+                    updated[key] = value
+        elif callable(self._raw_formatters):
+            updated = {"default": self._raw_formatters}
+        else:
+            updated = {}
+
+        if formatter is not None:
+            updated[column_key] = formatter
+
+        self._raw_formatters = updated or None
 
     def clear_column_formatters(self, redraw: bool = True) -> None:
         """Remove all custom column formatters."""
