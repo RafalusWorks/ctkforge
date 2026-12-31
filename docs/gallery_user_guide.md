@@ -48,6 +48,16 @@ app.mainloop()
 
 Resize the window wider and narrower to observe the gaps stretching smoothly before snapping into the next column count.
 
+### Smooth Background Loading
+
+You do not need any extra options to keep large photo folders responsive:
+
+- **Smooth scrolling right away:** Photos open, rotate, and shrink in the background (up to 4 at a time across the app) instead of freezing the window.
+- **On-screen photos first:** Cards you can see load before nearby off-screen rows. If you scroll past a row before its photos start loading, those photos are skipped.
+- **Soft placeholder boxes:** Each photo area shows a subtle shaded box (matched to Light or Dark mode) until the real image is ready.
+- **Lean memory cache:** Up to `256` ready thumbnails stay in memory by default (`image_cache_size=256`). If you scroll back past older cards, they reload smoothly in the background.
+- **Steady redraws & clean shutdown:** Rapid mouse wheel ticks and window resizes are grouped to about 60 redraws per second. Closing the window or calling `destroy()` stops any leftover background loading and redraw timers automatically.
+
 ---
 
 ## 2. Item Shapes, Blank Slots & Missing Files

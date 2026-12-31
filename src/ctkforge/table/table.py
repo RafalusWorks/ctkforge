@@ -79,6 +79,7 @@ _REGRID_OPTIONS: Final[frozenset[str]] = frozenset(
         "border_spacing",
     }
 )
+_RESIZE_SETTLE_DELAY_MS: Final[int] = 100
 
 
 class CTkTable(ctk.CTkFrame):
@@ -156,6 +157,10 @@ class CTkTable(ctk.CTkFrame):
         self._border_spacing: int = max(0, border_spacing)
         self._overscan_rows: int = DEFAULT_OVERSCAN_ROWS
         self._overscan_cols: int = DEFAULT_OVERSCAN_COLS
+        self._destroyed: bool = False
+        self._resize_defer_active: bool = False
+        self._resize_settle_after_id: str | None = None
+        self._settled_image_widths: dict[int, int] | None = None
 
         super().__init__(
             master,
@@ -263,7 +268,11 @@ class CTkTable(ctk.CTkFrame):
         self._create_widgets()
 
         # Bounded LRU cache for scaled image-column thumbnails
-        self._thumbnail_cache = ThumbnailCache(master=self._table_canvas, max_size=image_cache_size)
+        self._thumbnail_cache = ThumbnailCache(
+            master=self._table_canvas,
+            max_size=image_cache_size,
+            on_ready=self._on_thumbnails_ready,
+        )
 
         # Scroll position, mouse wheel, and scrollbar handling
         self._scroll_controller = self._create_scroll_controller()
@@ -367,6 +376,8 @@ class CTkTable(ctk.CTkFrame):
             redraw_header=self._redraw_header,
             redraw=self._redraw,
             is_image_column=self._is_image_column,
+            on_drag_redraw=self._scroll_controller.schedule_redraw,
+            on_resize_end=self._on_column_resize_end,
         )
 
     # -------------------------------------------------------------------------
@@ -518,9 +529,52 @@ class CTkTable(ctk.CTkFrame):
     # Scrolling & Viewport Positioning
     # -------------------------------------------------------------------------
 
+    def _get_current_image_column_widths(self, visible_cols: list[int], col_widths: list[int]) -> dict[int, int]:
+        """Return current rendered pixel widths keyed by visible image column index."""
+        return {col: col_widths[idx] for idx, col in enumerate(visible_cols) if self._is_image_column(col)}
+
+    def _cancel_resize_settle_timer(self) -> None:
+        """Cancel any pending timer waiting for viewport resize to settle."""
+        if self._resize_settle_after_id is not None:
+            with suppress(tk.TclError):
+                self.after_cancel(self._resize_settle_after_id)
+            self._resize_settle_after_id = None
+
+    def _on_resize_settled(self) -> None:
+        """Resume thumbnail queuing after viewport resize stops changing image column widths."""
+        self._resize_settle_after_id = None
+        self._resize_defer_active = False
+        if not self._destroyed and self.winfo_exists():
+            self._redraw()
+
+    def _on_column_resize_end(self) -> None:
+        """Resume thumbnail queuing as soon as a column divider drag ends."""
+        if not self._destroyed and self.winfo_exists():
+            self._redraw()
+
+    def _on_thumbnails_ready(self) -> None:
+        """Repaint once after a batch of background thumbnails finishes converting."""
+        if not self._destroyed:
+            self._redraw()
+
     def _on_viewport_resized(self) -> None:
         """Resize the header to match its configured height and repaint after the body canvas changes size."""
+        if self._destroyed or not self.winfo_exists():
+            return
         self._header_canvas.configure(height=self._get_scaled_header_height())
+
+        if self._settled_image_widths is not None:
+            canvas_w = self._table_canvas.winfo_width()
+            if canvas_w > 1:
+                visible_cols = self._layout_mgr.get_visible_columns()
+                col_widths, _ = self._layout_mgr.calculate_geometry(canvas_w)
+                current_widths = self._get_current_image_column_widths(visible_cols, col_widths)
+                if current_widths != self._settled_image_widths:
+                    self._resize_defer_active = True
+                    self._cancel_resize_settle_timer()
+                    with suppress(tk.TclError):
+                        self._resize_settle_after_id = self.after(_RESIZE_SETTLE_DELAY_MS, self._on_resize_settled)
+
         self._redraw()
 
     def scroll_to(self, row: int | None = None, col: int | str | None = None) -> None:
@@ -904,7 +958,7 @@ class CTkTable(ctk.CTkFrame):
 
     def _redraw_header(self) -> None:
         """Render the pinned table header bar with column dividers, sort glyphs, and hover highlights."""
-        if not self._show_headers:
+        if self._destroyed or not self.winfo_exists() or not self._show_headers:
             return
 
         canvas_w = self._table_canvas.winfo_width()
@@ -955,28 +1009,35 @@ class CTkTable(ctk.CTkFrame):
             hovered_col=self._header_controller.hovered_col,
             header_hover_color_hex=self._style.colors.get("header_hover"),
             visible_cols=visible_cols,
+            header_font_obj=self._style.header_font_obj,
         )
 
     def _redraw(self) -> None:
         """Synchronize header, body viewport, and scrollbars."""
+        if self._destroyed or not self.winfo_exists():
+            return
+
         canvas_w = self._table_canvas.winfo_width()
         canvas_h = self._table_canvas.winfo_height()
         if canvas_w <= 1 or canvas_h <= 1:
             return
 
+        self._scroll_controller.mark_redrawn()
         visible_cols = self._layout_mgr.get_visible_columns()
         col_widths, col_offsets = self._layout_mgr.calculate_geometry(canvas_w)
         total_cols = len(col_widths)
         total_rows = self._data_model.row_count
         total_content_width = col_offsets[-1]
+        scroll_x = self._scroll_controller.scroll_x
+        scroll_y = self._scroll_controller.scroll_y
 
         if total_cols > 0:
-            start_col = max(0, bisect_right(col_offsets, self._scroll_controller.scroll_x) - 1 - self._overscan_cols)
-            end_col = min(
-                total_cols,
-                bisect_left(col_offsets, self._scroll_controller.scroll_x + canvas_w) + 1 + self._overscan_cols,
-            )
+            vis_start_col = max(0, bisect_right(col_offsets, scroll_x) - 1)
+            vis_end_col = min(total_cols, bisect_left(col_offsets, scroll_x + canvas_w) + 1)
+            start_col = max(0, vis_start_col - self._overscan_cols)
+            end_col = min(total_cols, vis_end_col + self._overscan_cols)
         else:
+            vis_start_col, vis_end_col = 0, 0
             start_col, end_col = 0, 0
 
         scaled_padding = scale(self, CELL_HORIZONTAL_PADDING)
@@ -990,11 +1051,14 @@ class CTkTable(ctk.CTkFrame):
         scaled_row = self._get_scaled_row_height()
         total_content_height = total_rows * scaled_row
 
-        start_row = max(0, int(self._scroll_controller.scroll_y // scaled_row) - self._overscan_rows)
-        end_row = min(
-            total_rows,
-            int((self._scroll_controller.scroll_y + canvas_h) // scaled_row) + self._overscan_rows + 1,
-        )
+        vis_start_row = max(0, int(scroll_y // scaled_row))
+        vis_end_row = min(total_rows, int((scroll_y + canvas_h) // scaled_row) + 1)
+        start_row = max(0, vis_start_row - self._overscan_rows)
+        end_row = min(total_rows, vis_end_row + self._overscan_rows)
+
+        defer_loads = self._header_controller.column_resizer.is_resizing or self._resize_defer_active
+        if not defer_loads:
+            self._settled_image_widths = self._get_current_image_column_widths(visible_cols, col_widths)
 
         self._renderer.render_body(
             canvas=self._table_canvas,
@@ -1006,8 +1070,8 @@ class CTkTable(ctk.CTkFrame):
             end_col=end_col,
             start_row=start_row,
             end_row=end_row,
-            scroll_x=self._scroll_controller.scroll_x,
-            scroll_y=self._scroll_controller.scroll_y,
+            scroll_x=scroll_x,
+            scroll_y=scroll_y,
             scaled_row_height=scaled_row,
             canvas_width=canvas_w,
             text_color_hex=self._style.colors["text"],
@@ -1035,19 +1099,39 @@ class CTkTable(ctk.CTkFrame):
             scaled_checkbox_size=scale(self, IMAGE_CHECKBOX_SIZE),
             scaled_checkbox_gap=scale(self, IMAGE_CHECKBOX_GAP),
             scaled_action_gap=scale(self, IMAGE_ACTION_ICON_GAP),
+            body_font_obj=self._style.body_font_obj,
+            visible_start_row=vis_start_row,
+            visible_end_row=vis_end_row,
+            visible_start_col=vis_start_col,
+            visible_end_col=vis_end_col,
+            placeholder_bg_hex=self._style.colors["placeholder_bg"],
+            defer_thumbnail_loads=defer_loads,
         )
 
         # Synchronize scrollbars
         self._renderer.sync_scrollbars(
             v_scrollbar=self._v_scrollbar,
             h_scrollbar=self._h_scrollbar,
-            scroll_x=self._scroll_controller.scroll_x,
-            scroll_y=self._scroll_controller.scroll_y,
+            scroll_x=scroll_x,
+            scroll_y=scroll_y,
             total_content_width=total_content_width,
             total_content_height=total_content_height,
             canvas_width=canvas_w,
             canvas_height=canvas_h,
         )
+
+    @override
+    def destroy(self) -> None:
+        """Cancel pending timers and stop queued background thumbnail work before destroying."""
+        self._destroyed = True
+        self._cancel_resize_settle_timer()
+        if hasattr(self, "_scroll_controller"):
+            self._scroll_controller.cancel_pending_redraw()
+        if hasattr(self, "_thumbnail_cache"):
+            self._thumbnail_cache.close()
+        if hasattr(self, "_style"):
+            self._style.close()
+        super().destroy()
 
     # -------------------------------------------------------------------------
     # Public Selection API

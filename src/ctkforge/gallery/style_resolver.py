@@ -7,6 +7,7 @@ from typing import Any, Final
 import customtkinter as ctk
 
 from ctkforge.gallery.constants import DEFAULT_FONT_SIZE
+from ctkforge.thumbnail_cache import DEFAULT_LOADING_PLACEHOLDER_COLOR
 
 __all__ = ["COLOR_OPTIONS", "FONT_OPTIONS", "STYLE_OPTIONS", "GalleryStyleResolver"]
 
@@ -126,6 +127,7 @@ class GalleryStyleResolver:
             "text": self.resolve_color(opts["text_color"]),
             "selected_bg": self.resolve_color(opts["selected_color"]),
             "selected_text": self.resolve_color(opts["selected_text_color"]),
+            "placeholder_bg": self.resolve_color(DEFAULT_LOADING_PLACEHOLDER_COLOR),
         }
         if opts["card_hover_color"] is not None:
             self._colors["card_hover"] = self.resolve_color(opts["card_hover_color"])
@@ -136,6 +138,12 @@ class GalleryStyleResolver:
         resolved_font = self._resolve_font_descriptor(raw_font)
         self._scaled_font = self._apply_font_scaling(resolved_font)
         self._font_obj = tkfont.Font(font=self._scaled_font)
+
+    def close(self) -> None:
+        """Release Tk font objects on the UI thread before the widget is destroyed."""
+        self._font_obj = None
+        self._scaled_font = None
+        self._options.clear()
 
     def _with_default(self, name: str, value: Any) -> Any:
         """Replace None with the matching theme default for style options that have one."""

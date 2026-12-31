@@ -35,6 +35,8 @@ class HeaderController:
         redraw_header: Callable[[], None],
         redraw: Callable[[], None],
         is_image_column: Callable[[int], bool] | None = None,
+        on_drag_redraw: Callable[[], None] | None = None,
+        on_resize_end: Callable[[], None] | None = None,
     ) -> None:
         """Wire the controller to the table through shared collaborators and plain callbacks.
 
@@ -69,6 +71,8 @@ class HeaderController:
         self._redraw_header = redraw_header
         self._redraw = redraw
         self._is_image_column = is_image_column
+        self._on_drag_redraw = on_drag_redraw if on_drag_redraw is not None else redraw
+        self._on_resize_end = on_resize_end
 
         self._column_resizer = ColumnResizer()
         self._hovered_col: int | None = None
@@ -201,16 +205,19 @@ class HeaderController:
         min_col_w = scale(self._widget, MIN_COLUMN_WIDTH)
         new_width = self._column_resizer.calculate_drag_width(event.x, min_col_w)
         self._layout_mgr.set_column_width(resizing_col, new_width)
-        self._redraw()
+        self._on_drag_redraw()
 
     def on_release(self, event: Any = None) -> None:
         """Finish any column resize and refresh the hover state under the pointer."""
-        if self._column_resizer.is_resizing:
+        was_resizing = self._column_resizer.is_resizing
+        if was_resizing:
             self._column_resizer.end_resize()
         if event is not None and hasattr(event, "x"):
             self.on_motion(event)
         else:
             self._set_cursor("")
+        if was_resizing and self._on_resize_end is not None:
+            self._on_resize_end()
 
     def on_double_click(self, event: Any = None) -> None:
         """Fit a column to its content when its divider is double-clicked, or sort when the header body is."""

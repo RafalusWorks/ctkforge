@@ -131,6 +131,7 @@ class CTkGallery(ctk.CTkFrame):
         self._formatter: Callable[[Any], Any] | None = formatter if callable(formatter) else None
         self._hovered_index: int | None = None
         self._active_cursor: str = ""
+        self._destroyed: bool = False
 
         super().__init__(
             master,
@@ -163,7 +164,11 @@ class CTkGallery(ctk.CTkFrame):
         )
 
         self._create_widgets()
-        self._thumbnail_cache = ThumbnailCache(master=self._canvas, max_size=image_cache_size)
+        self._thumbnail_cache = ThumbnailCache(
+            master=self._canvas,
+            max_size=image_cache_size,
+            on_ready=self._on_thumbnails_ready,
+        )
         self._scroll_controller = GalleryScrollController(
             self._canvas,
             self._v_scrollbar,
@@ -416,16 +421,25 @@ class CTkGallery(ctk.CTkFrame):
     # Rendering Orchestrator
     # -------------------------------------------------------------------------
 
+    def _on_thumbnails_ready(self) -> None:
+        """Repaint once after a batch of background thumbnails finishes converting."""
+        if not self._destroyed:
+            self._redraw()
+
     def _redraw(self) -> None:
         """Render visible card rows and synchronize the vertical scrollbar."""
+        if self._destroyed or not self.winfo_exists():
+            return
+
         canvas_w = self._canvas.winfo_width()
         canvas_h = self._canvas.winfo_height()
         if canvas_w <= 1 or canvas_h <= 1:
             return
 
+        self._scroll_controller.mark_redrawn()
         metrics = self._get_metrics()
         scroll_y = self._scroll_controller.scroll_y
-        start_row, end_row = GalleryLayout.get_visible_row_range(
+        start_row, end_row, visible_start_row, visible_end_row = GalleryLayout.get_row_ranges(
             metrics,
             scroll_y,
             canvas_h,
@@ -461,6 +475,9 @@ class CTkGallery(ctk.CTkFrame):
             scaled_control_size=scale(self, IMAGE_CHECKBOX_SIZE),
             scaled_control_gap=scale(self, IMAGE_CHECKBOX_GAP),
             scaled_action_gap=scale(self, IMAGE_ACTION_ICON_GAP),
+            visible_start_row=visible_start_row,
+            visible_end_row=visible_end_row,
+            placeholder_bg_hex=self._style.colors["placeholder_bg"],
         )
         self._renderer.sync_scrollbar(
             v_scrollbar=self._v_scrollbar,
@@ -468,6 +485,18 @@ class CTkGallery(ctk.CTkFrame):
             total_content_height=metrics.total_height,
             canvas_height=canvas_h,
         )
+
+    @override
+    def destroy(self) -> None:
+        """Cancel pending timers and stop queued background thumbnail work before destroying."""
+        self._destroyed = True
+        if hasattr(self, "_scroll_controller"):
+            self._scroll_controller.cancel_pending_redraw()
+        if hasattr(self, "_thumbnail_cache"):
+            self._thumbnail_cache.close()
+        if hasattr(self, "_style"):
+            self._style.close()
+        super().destroy()
 
     # -------------------------------------------------------------------------
     # Public Selection & Navigation API

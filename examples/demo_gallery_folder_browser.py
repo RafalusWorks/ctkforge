@@ -375,7 +375,6 @@ def main() -> None:
         checkboxes=True,
         expand_button=True,
         remove_button=True,
-        image_cache_size=1024,
         card_hover_color=("gray82", "gray24"),
         on_select=_update_preview,
         on_check=_on_check,

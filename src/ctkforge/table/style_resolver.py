@@ -12,6 +12,7 @@ import customtkinter as ctk
 
 from ctkforge.table.column_layout import TextMeasureLookup
 from ctkforge.table.constants import DEFAULT_FONT_SIZE
+from ctkforge.thumbnail_cache import DEFAULT_LOADING_PLACEHOLDER_COLOR
 
 __all__ = ["ALIGNMENT_OPTIONS", "COLOR_OPTIONS", "FONT_OPTIONS", "STYLE_OPTIONS", "StyleResolver"]
 
@@ -75,6 +76,10 @@ class StyleResolver:
         self._column_font_objs: dict[int, tkfont.Font] = {}
         self._header_fonts: dict[int, Any] = {}
         self._header_font_objs: dict[int, tkfont.Font] = {}
+        self._scaled_body_font: Any = None
+        self._body_font_obj: tkfont.Font | None = None
+        self._scaled_header_font: Any = None
+        self._header_font_obj: tkfont.Font | None = None
 
         self.update_colors()
         self.update_fonts()
@@ -216,6 +221,7 @@ class StyleResolver:
             "selected_text": self.resolve_color(opts["selected_text_color"]),
             "row_even": self.resolve_color(base_color),
             "row_odd": self.resolve_color(alt_color),
+            "placeholder_bg": self.resolve_color(DEFAULT_LOADING_PLACEHOLDER_COLOR),
         }
         if opts["header_hover_color"] is not None:
             self._colors["header_hover"] = self.resolve_color(opts["header_hover_color"])
@@ -249,13 +255,33 @@ class StyleResolver:
         """Return measuring font objects for columns that have their own header font."""
         return self._header_font_objs
 
+    @property
+    def body_font_obj(self) -> tkfont.Font:
+        """Return the cached measuring font object for the default body font."""
+        if self._body_font_obj is None:
+            self.update_fonts()
+        assert self._body_font_obj is not None
+        return self._body_font_obj
+
+    @property
+    def header_font_obj(self) -> tkfont.Font:
+        """Return the cached measuring font object for the default header font."""
+        if self._header_font_obj is None:
+            self.update_fonts()
+        assert self._header_font_obj is not None
+        return self._header_font_obj
+
     def get_scaled_body_font(self) -> Any:
         """Return the default body font, scaled for the current screen."""
-        return self._apply_font_scaling(self._get_base_font("font", ctk.CTkFont))
+        if self._scaled_body_font is None:
+            self.update_fonts()
+        return self._scaled_body_font
 
     def get_scaled_header_font(self) -> Any:
         """Return the default header font, scaled for the current screen."""
-        return self._apply_font_scaling(self._get_base_font("header_font", lambda: ctk.CTkFont(weight="bold")))
+        if self._scaled_header_font is None:
+            self.update_fonts()
+        return self._scaled_header_font
 
     def get_column_font(self, col: int) -> Any:
         """Return the unscaled font a column's cells use, for the cell editor to match."""
@@ -263,9 +289,14 @@ class StyleResolver:
         return self._resolve_font_descriptor(self._get_scoped_values("font").get(col, base_font), base_font)
 
     def update_fonts(self) -> None:
-        """Rebuild the scaled fonts and measuring font objects for every column that has its own font."""
+        """Rebuild cached default and per-column scaled fonts and measuring font objects."""
         base_body = self._get_base_font("font", ctk.CTkFont)
         base_header = self._get_base_font("header_font", lambda: ctk.CTkFont(weight="bold"))
+
+        self._scaled_body_font = self._apply_font_scaling(base_body)
+        self._body_font_obj = tkfont.Font(font=self._scaled_body_font)
+        self._scaled_header_font = self._apply_font_scaling(base_header)
+        self._header_font_obj = tkfont.Font(font=self._scaled_header_font)
 
         self._column_fonts, self._column_font_objs = self._build_scaled_fonts(
             self._get_scoped_values("font"), base_body
@@ -274,10 +305,22 @@ class StyleResolver:
             self._get_scoped_values("header_font"), base_header
         )
 
+    def close(self) -> None:
+        """Release Tk font objects on the UI thread before the widget is destroyed."""
+        self._body_font_obj = None
+        self._header_font_obj = None
+        self._scaled_body_font = None
+        self._scaled_header_font = None
+        self._column_font_objs.clear()
+        self._header_font_objs.clear()
+        self._column_fonts.clear()
+        self._header_fonts.clear()
+        self._options.clear()
+
     def create_text_measure_lookup(self) -> TextMeasureLookup:
         """Build a lookup that returns the header and body text measuring functions for any column."""
-        header_fallback = tkfont.Font(font=self.get_scaled_header_font())
-        body_fallback = tkfont.Font(font=self.get_scaled_body_font())
+        header_fallback = self.header_font_obj
+        body_fallback = self.body_font_obj
 
         def lookup(col: int) -> tuple[Callable[[str], int], Callable[[str], int]]:
             """Return (header_measure, body_measure) for a column, using its own fonts when it has them."""

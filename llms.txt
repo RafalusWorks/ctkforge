@@ -30,6 +30,7 @@ Repository: https://github.com/RafalusWorks/ctkforge
 - `CTkGallery` top-strip callbacks receive internal `item_id`: `on_check(item_id, checked)`, `on_expand(item_id)`, `on_remove(item_id)`, `on_double_click(item_id)`. Clicking `×` does not auto-delete, and `⤢` has no built-in viewer.
 - `CTkGallery` uses host-side sorting: sort your list and pass it to `configure(items=...)`. (Note: `card_gap` defaults to `15` px.)
 - Shared image helpers live in `ctkforge.thumbnail_cache` and `ctkforge.image_controls` (not `ctkforge.table.thumbnail_cache`).
+- Internal `ctkforge.thumbnail_cache.ThumbnailCache.get_thumbnail()` is **non-blocking only**: it returns a ready cached image (or broken placeholder) immediately, or returns `None` while queuing background decoding. Both `CTkGallery` and `CTkTable` handle background loading, theme-matched loading placeholders, visible-first priority, and `DEFAULT_IMAGE_CACHE_SIZE = 256` automatically with no extra widget arguments.
 - `on_cell_edit` signature: `(row_id: int, col: int, old_val: Any, new_val: Any) -> None`.
 - `on_cell_double_click` signature: `(row_id: int, col: int) -> None` (mouse double-click on non-editable cells only; does not fire on `Enter`).
 - Mark image columns with `column_types={"Photo": "image"}` (not `image_columns`). Image columns are always read-only, default to `120` px width, lock drag-resize/auto-fit, and sort by lowercase file name.

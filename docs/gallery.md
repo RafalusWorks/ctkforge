@@ -153,9 +153,9 @@ CTkGallery(
 | `on_expand` | `Callable[[int], None] \| None` | `None` | Fired when clicking the expand icon. Signature: `(item_id: int) -> None`. |
 | `on_remove` | `Callable[[int], None] \| None` | `None` | Fired when clicking the remove icon. Signature: `(item_id: int) -> None`. |
 | `formatter` | `Callable[[Any], Any] \| None` | `None` | Function receiving the extracted image path (`str \| Path`) and returning the label string to show. Does not reload cached thumbnails when changed. |
-| `image_cache_size` | `int` | `256` | Maximum number of scaled `PhotoImage` thumbnails kept in the LRU memory cache (minimum `1`). |
+| `image_cache_size` | `int` | `256` | Maximum number of scaled `PhotoImage` thumbnails kept in memory (minimum `1`). Thumbnails load automatically in the background (see [Smooth Background Loading](gallery_user_guide.md#smooth-background-loading)); if you scroll back past older cards, they reload smoothly without freezing the window. |
 
-> Toggling any top-strip control (`checkboxes`, `expand_button`, `remove_button`) clears the thumbnail cache only when the strip flips between hidden (`False`) and reserved (`True`). Enabling a second icon while the strip is already reserved keeps cached thumbnails intact.
+> **When top controls reload thumbnails:** Turning on the first top control (`checkboxes`, `expand_button`, or `remove_button`) makes room at the top of each card, which shrinks the photo area and reloads thumbnails at the new size. Adding or removing another control while that top strip is already visible keeps the cached thumbnails as-is.
 
 ---
 

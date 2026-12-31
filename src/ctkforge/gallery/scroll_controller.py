@@ -1,8 +1,10 @@
 """Tracks vertical scroll position for CTkGallery and keeps mouse wheel and scrollbar in sync."""
 
+import time
 import tkinter as tk
 from collections.abc import Callable
-from typing import Any
+from contextlib import suppress
+from typing import Any, Final
 
 import customtkinter as ctk
 
@@ -10,6 +12,9 @@ from ctkforge.gallery.constants import MOUSEWHEEL_BASE_DELTA, MOUSEWHEEL_ROW_FRA
 from ctkforge.gallery.layout import GalleryLayout, GridMetrics
 
 __all__ = ["GalleryScrollController"]
+
+_SCROLL_REDRAW_INTERVAL_MS: Final[int] = 16
+_SCROLL_REDRAW_INTERVAL_S: Final[float] = _SCROLL_REDRAW_INTERVAL_MS / 1000.0
 
 
 class GalleryScrollController:
@@ -33,6 +38,9 @@ class GalleryScrollController:
         self._redraw = redraw
         self._on_viewport_resized = on_viewport_resized
         self._scroll_y: float = 0.0
+        self._redraw_after_id: str | None = None
+        self._last_redraw_time: float = 0.0
+        self._pending_resize: bool = False
 
     @property
     def scroll_y(self) -> float:
@@ -79,6 +87,45 @@ class GalleryScrollController:
         self.clamp_vertical()
         self._redraw()
 
+    def cancel_pending_redraw(self) -> None:
+        """Cancel any queued scroll or resize redraw timer."""
+        if self._redraw_after_id is not None:
+            with suppress(tk.TclError):
+                self._canvas.after_cancel(self._redraw_after_id)
+            self._redraw_after_id = None
+        self._pending_resize = False
+
+    def mark_redrawn(self) -> None:
+        """Record that a redraw just ran and cancel any redundant pending timer."""
+        self.cancel_pending_redraw()
+        self._last_redraw_time = time.monotonic()
+
+    def schedule_redraw(self, *, is_resize: bool = False) -> None:
+        """Coalesce rapid scroll or resize bursts into at most one redraw every ~16 ms."""
+        if is_resize:
+            self._pending_resize = True
+
+        elapsed = time.monotonic() - self._last_redraw_time
+        if self._redraw_after_id is None and elapsed >= _SCROLL_REDRAW_INTERVAL_S:
+            self._execute_scheduled_redraw()
+            return
+
+        if self._redraw_after_id is None:
+            delay_ms = max(1, int((_SCROLL_REDRAW_INTERVAL_S - elapsed) * 1000))
+            with suppress(tk.TclError):
+                self._redraw_after_id = self._canvas.after(delay_ms, self._execute_scheduled_redraw)
+
+    def _execute_scheduled_redraw(self) -> None:
+        """Run the queued redraw or resize handler and reset pacing state."""
+        self._redraw_after_id = None
+        is_resize = self._pending_resize
+        self._pending_resize = False
+        self._last_redraw_time = time.monotonic()
+        if is_resize:
+            self._on_viewport_resized()
+        else:
+            self._redraw()
+
     def on_scrollbar_command(self, action: str, *args: Any) -> None:
         """Move the view when the vertical scrollbar is dragged or clicked."""
         metrics = self._get_metrics()
@@ -88,7 +135,7 @@ class GalleryScrollController:
         if action == "moveto" and args:
             fraction = float(args[0])
             self._scroll_y = max(0.0, min(self._get_max_scroll_y(), fraction * metrics.total_height))
-            self._redraw()
+            self.schedule_redraw()
         elif action == "scroll" and len(args) >= 2:
             step_count = int(args[0])
             unit = args[1]
@@ -98,7 +145,7 @@ class GalleryScrollController:
     def _on_canvas_configure(self, _event: Any) -> None:
         """Clamp scroll offset and redraw after the canvas changes size."""
         self.clamp_vertical()
-        self._on_viewport_resized()
+        self.schedule_redraw(is_resize=True)
 
     def _on_mousewheel(self, event: Any) -> None:
         """Scroll smoothly up or down in response to mouse wheel movement."""
@@ -117,4 +164,4 @@ class GalleryScrollController:
     def _scroll_by(self, delta_pixels: float) -> None:
         """Shift the vertical scroll offset by delta_pixels, clamped to bounds."""
         self._scroll_y = max(0.0, min(self._get_max_scroll_y(), self._scroll_y + delta_pixels))
-        self._redraw()
+        self.schedule_redraw()

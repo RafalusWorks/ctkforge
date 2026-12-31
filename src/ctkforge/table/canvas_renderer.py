@@ -32,7 +32,13 @@ from ctkforge.table.constants import (
 )
 from ctkforge.table.data_model import TableDataModel
 from ctkforge.table.selection_manager import SelectionManager
-from ctkforge.thumbnail_cache import ThumbnailCache, parse_image_cell, resolve_image_label
+from ctkforge.thumbnail_cache import (
+    PRIORITY_OVERSCAN,
+    PRIORITY_VISIBLE,
+    ThumbnailCache,
+    parse_image_cell,
+    resolve_image_label,
+)
 
 
 class TableRenderer:
@@ -64,6 +70,7 @@ class TableRenderer:
         hovered_col: int | None = None,
         header_hover_color_hex: str | None = None,
         visible_cols: list[int] | None = None,
+        header_font_obj: tkfont.Font | None = None,
     ) -> None:
         """Render the pinned table header bar with column dividers and sort glyphs."""
         canvas.delete("all")
@@ -78,7 +85,7 @@ class TableRenderer:
         if content_right <= 0:
             return
 
-        header_font_obj = tkfont.Font(font=header_font)
+        resolved_header_font_obj = header_font_obj if header_font_obj is not None else tkfont.Font(font=header_font)
         radius = min(corner_radius, header_height, content_right // 2)
 
         has_left_arc = radius > 0 and scroll_x == 0
@@ -181,7 +188,9 @@ class TableRenderer:
 
             # Determine column-specific header font and color
             col_h_font = header_fonts[c] if (header_fonts and c in header_fonts) else header_font
-            col_h_font_obj = header_font_objs[c] if (header_font_objs and c in header_font_objs) else header_font_obj
+            col_h_font_obj = (
+                header_font_objs[c] if (header_font_objs and c in header_font_objs) else resolved_header_font_obj
+            )
             col_h_color = header_text_colors[c] if (header_text_colors and c in header_text_colors) else text_color_hex
 
             base_title = headers[c] if (headers is not None and c < len(headers)) else ""
@@ -254,144 +263,166 @@ class TableRenderer:
         scaled_checkbox_size: int = IMAGE_CHECKBOX_SIZE,
         scaled_checkbox_gap: int = IMAGE_CHECKBOX_GAP,
         scaled_action_gap: int = IMAGE_ACTION_ICON_GAP,
+        body_font_obj: tkfont.Font | None = None,
+        visible_start_row: int | None = None,
+        visible_end_row: int | None = None,
+        visible_start_col: int | None = None,
+        visible_end_col: int | None = None,
+        placeholder_bg_hex: str = "",
+        defer_thumbnail_loads: bool = False,
     ) -> None:
         """Render rows and cells within the visible viewport."""
         canvas.delete("all")
-        if data_model.row_count == 0 or len(col_widths) == 0:
-            return
+        if thumbnail_cache is not None:
+            thumbnail_cache.begin_frame()
+        try:
+            if data_model.row_count == 0 or len(col_widths) == 0:
+                return
 
-        body_font_obj = tkfont.Font(font=body_font)
-        is_row_target = selection_manager.target == "row"
-        num_visible = len(col_widths)
+            resolved_body_font_obj = body_font_obj if body_font_obj is not None else tkfont.Font(font=body_font)
+            is_row_target = selection_manager.target == "row"
+            num_visible = len(col_widths)
+            vis_row_start = start_row if visible_start_row is None else visible_start_row
+            vis_row_end = end_row if visible_end_row is None else visible_end_row
+            vis_col_start = start_col if visible_start_col is None else visible_start_col
+            vis_col_end = end_col if visible_end_col is None else visible_end_col
 
-        for r in range(start_row, end_row):
-            y_top = r * scaled_row_height - scroll_y
-            y_bottom = y_top + scaled_row_height
-            is_row_selected = is_row_target and r in selection_manager.selected_rows
+            for r in range(start_row, end_row):
+                y_top = r * scaled_row_height - scroll_y
+                y_bottom = y_top + scaled_row_height
+                is_row_selected = is_row_target and r in selection_manager.selected_rows
 
-            row_bg = selected_bg_hex if is_row_selected else (row_even_bg if r % 2 == 0 else row_odd_bg)
+                row_bg = selected_bg_hex if is_row_selected else (row_even_bg if r % 2 == 0 else row_odd_bg)
 
-            # Row background
-            canvas.create_rectangle(0, y_top, canvas_width, y_bottom, fill=row_bg, outline="")
-            # Horizontal divider line
-            canvas.create_line(0, y_bottom, canvas_width, y_bottom, fill=divider_color_hex)
+                # Row background
+                canvas.create_rectangle(0, y_top, canvas_width, y_bottom, fill=row_bg, outline="")
+                # Horizontal divider line
+                canvas.create_line(0, y_bottom, canvas_width, y_bottom, fill=divider_color_hex)
 
-            storage_row = data_model.get_storage_index(r)
-            row_data = data_model.values[storage_row]
-            row_len = len(row_data)
-            row_id = data_model.get_row_id(r)
-            cell_colors = data_model.get_cell_text_colors_for_row_id(row_id)
-            checked_cols = data_model.get_checked_cells_for_row_id(row_id)
+                storage_row = data_model.get_storage_index(r)
+                row_data = data_model.values[storage_row]
+                row_len = len(row_data)
+                row_id = data_model.get_row_id(r)
+                cell_colors = data_model.get_cell_text_colors_for_row_id(row_id)
+                checked_cols = data_model.get_checked_cells_for_row_id(row_id)
 
-            for v_col in range(start_col, min(end_col, num_visible)):
-                c = visible_cols[v_col] if visible_cols is not None else v_col
-                if c >= row_len:
-                    continue
+                for v_col in range(start_col, min(end_col, num_visible)):
+                    c = visible_cols[v_col] if visible_cols is not None else v_col
+                    if c >= row_len:
+                        continue
 
-                x_left = col_offsets[v_col] - scroll_x
-                x_right = col_offsets[v_col + 1] - scroll_x
-                col_w = col_widths[v_col]
-                max_text_w = col_w - (scaled_padding * 2)
+                    x_left = col_offsets[v_col] - scroll_x
+                    x_right = col_offsets[v_col + 1] - scroll_x
+                    col_w = col_widths[v_col]
+                    max_text_w = col_w - (scaled_padding * 2)
 
-                is_cell_selected = not is_row_target and (r, c) in selection_manager.selected_cells
+                    is_cell_selected = not is_row_target and (r, c) in selection_manager.selected_cells
 
-                if is_cell_selected:
-                    canvas.create_rectangle(x_left, y_top, x_right, y_bottom, fill=selected_bg_hex, outline="")
+                    if is_cell_selected:
+                        canvas.create_rectangle(x_left, y_top, x_right, y_bottom, fill=selected_bg_hex, outline="")
 
-                if v_col > 0:
-                    canvas.create_line(x_left, y_top, x_left, y_bottom, fill=divider_color_hex)
-                if v_col == num_visible - 1:
-                    canvas.create_line(x_right, y_top, x_right, y_bottom, fill=divider_color_hex)
+                    if v_col > 0:
+                        canvas.create_line(x_left, y_top, x_left, y_bottom, fill=divider_color_hex)
+                    if v_col == num_visible - 1:
+                        canvas.create_line(x_right, y_top, x_right, y_bottom, fill=divider_color_hex)
 
-                # Prioritize selection color over custom cell and column text color
-                if is_row_selected or is_cell_selected:
-                    current_text_color = selected_text_hex
-                elif cell_colors and c in cell_colors:
-                    current_text_color = (
-                        resolve_color(cell_colors[c]) if resolve_color is not None else str(cell_colors[c])
+                    # Prioritize selection color over custom cell and column text color
+                    if is_row_selected or is_cell_selected:
+                        current_text_color = selected_text_hex
+                    elif cell_colors and c in cell_colors:
+                        current_text_color = (
+                            resolve_color(cell_colors[c]) if resolve_color is not None else str(cell_colors[c])
+                        )
+                    elif col_text_colors and c in col_text_colors:
+                        current_text_color = col_text_colors[c]
+                    else:
+                        current_text_color = text_color_hex
+
+                    # Resolve column font and font measurement object
+                    cell_font = col_fonts[c] if (col_fonts and c in col_fonts) else body_font
+                    cell_font_obj = col_font_objs[c] if (col_font_objs and c in col_font_objs) else resolved_body_font_obj
+
+                    raw_val = row_data[c]
+                    if is_image_column is not None and is_image_column(c):
+                        is_selected = is_row_selected or is_cell_selected
+                        cell_bg = selected_bg_hex if is_selected else (row_even_bg if r % 2 == 0 else row_odd_bg)
+                        is_visible = (vis_row_start <= r < vis_row_end) and (vis_col_start <= v_col < vis_col_end)
+                        priority = PRIORITY_VISIBLE if is_visible else PRIORITY_OVERSCAN
+                        self._render_image_cell(
+                            canvas=canvas,
+                            col_index=c,
+                            raw_val=raw_val,
+                            x_left=x_left,
+                            x_right=x_right,
+                            y_top=y_top,
+                            y_bottom=y_bottom,
+                            col_w=col_w,
+                            max_text_w=max_text_w,
+                            scaled_padding=scaled_padding,
+                            scaled_image_v_padding=scaled_image_v_padding,
+                            scaled_image_label_gap=scaled_image_label_gap,
+                            current_text_color=current_text_color,
+                            cell_font=cell_font,
+                            cell_font_obj=cell_font_obj,
+                            column_alignments=column_alignments,
+                            format_cell=format_cell,
+                            thumbnail_cache=thumbnail_cache,
+                            show_checkbox=show_image_checkboxes,
+                            show_expand=show_image_expand,
+                            show_remove=show_image_remove,
+                            is_checked=bool(checked_cols and c in checked_cols),
+                            is_selected=is_selected,
+                            cell_bg_hex=cell_bg,
+                            icon_color_hex=divider_color_hex,
+                            selected_bg_hex=selected_bg_hex,
+                            selected_text_hex=selected_text_hex,
+                            divider_color_hex=divider_color_hex,
+                            scaled_checkbox_size=scaled_checkbox_size,
+                            scaled_checkbox_gap=scaled_checkbox_gap,
+                            scaled_action_gap=scaled_action_gap,
+                            priority=priority,
+                            enqueue=not defer_thumbnail_loads,
+                            placeholder_bg_hex=placeholder_bg_hex,
+                        )
+                        continue
+
+                    display_str = format_cell(c, raw_val) if format_cell is not None else str(raw_val)
+                    display_val = truncate_text(display_str, max_text_w, cell_font_obj)
+
+                    # Position text according to column alignment
+                    align = column_alignments.get(c, "left") if column_alignments else "left"
+                    if align == "center":
+                        anchor = "center"
+                        x_pos = (x_left + x_right) / 2
+                    elif align == "right":
+                        anchor = "e"
+                        x_pos = x_right - scaled_padding
+                    else:
+                        anchor = "w"
+                        x_pos = x_left + scaled_padding
+
+                    canvas.create_text(
+                        x_pos,
+                        y_top + (scaled_row_height // 2),
+                        text=display_val,
+                        anchor=anchor,
+                        fill=current_text_color,
+                        font=cell_font,
                     )
-                elif col_text_colors and c in col_text_colors:
-                    current_text_color = col_text_colors[c]
-                else:
-                    current_text_color = text_color_hex
 
-                # Resolve column font and font measurement object
-                cell_font = col_fonts[c] if (col_fonts and c in col_fonts) else body_font
-                cell_font_obj = col_font_objs[c] if (col_font_objs and c in col_font_objs) else body_font_obj
-
-                raw_val = row_data[c]
-                if is_image_column is not None and is_image_column(c):
-                    is_selected = is_row_selected or is_cell_selected
-                    cell_bg = selected_bg_hex if is_selected else (row_even_bg if r % 2 == 0 else row_odd_bg)
-                    self._render_image_cell(
-                        canvas=canvas,
-                        col_index=c,
-                        raw_val=raw_val,
-                        x_left=x_left,
-                        x_right=x_right,
-                        y_top=y_top,
-                        y_bottom=y_bottom,
-                        col_w=col_w,
-                        max_text_w=max_text_w,
-                        scaled_padding=scaled_padding,
-                        scaled_image_v_padding=scaled_image_v_padding,
-                        scaled_image_label_gap=scaled_image_label_gap,
-                        current_text_color=current_text_color,
-                        cell_font=cell_font,
-                        cell_font_obj=cell_font_obj,
-                        column_alignments=column_alignments,
-                        format_cell=format_cell,
-                        thumbnail_cache=thumbnail_cache,
-                        show_checkbox=show_image_checkboxes,
-                        show_expand=show_image_expand,
-                        show_remove=show_image_remove,
-                        is_checked=bool(checked_cols and c in checked_cols),
-                        is_selected=is_selected,
-                        cell_bg_hex=cell_bg,
-                        icon_color_hex=divider_color_hex,
-                        selected_bg_hex=selected_bg_hex,
-                        selected_text_hex=selected_text_hex,
-                        divider_color_hex=divider_color_hex,
-                        scaled_checkbox_size=scaled_checkbox_size,
-                        scaled_checkbox_gap=scaled_checkbox_gap,
-                        scaled_action_gap=scaled_action_gap,
+                # Focus indicator ring
+                if is_row_target and selection_manager.focused_row == r:
+                    canvas.create_rectangle(
+                        1,
+                        y_top + 1,
+                        canvas_width - 2,
+                        y_bottom - 1,
+                        outline=divider_color_hex,
+                        dash=FOCUS_RING_DASH,
                     )
-                    continue
-
-                display_str = format_cell(c, raw_val) if format_cell is not None else str(raw_val)
-                display_val = truncate_text(display_str, max_text_w, cell_font_obj)
-
-                # Position text according to column alignment
-                align = column_alignments.get(c, "left") if column_alignments else "left"
-                if align == "center":
-                    anchor = "center"
-                    x_pos = (x_left + x_right) / 2
-                elif align == "right":
-                    anchor = "e"
-                    x_pos = x_right - scaled_padding
-                else:
-                    anchor = "w"
-                    x_pos = x_left + scaled_padding
-
-                canvas.create_text(
-                    x_pos,
-                    y_top + (scaled_row_height // 2),
-                    text=display_val,
-                    anchor=anchor,
-                    fill=current_text_color,
-                    font=cell_font,
-                )
-
-            # Focus indicator ring
-            if is_row_target and selection_manager.focused_row == r:
-                canvas.create_rectangle(
-                    1,
-                    y_top + 1,
-                    canvas_width - 2,
-                    y_bottom - 1,
-                    outline=divider_color_hex,
-                    dash=FOCUS_RING_DASH,
-                )
+        finally:
+            if thumbnail_cache is not None:
+                thumbnail_cache.end_frame()
 
     def _render_image_cell(
         self,
@@ -427,6 +458,9 @@ class TableRenderer:
         scaled_checkbox_size: int = IMAGE_CHECKBOX_SIZE,
         scaled_checkbox_gap: int = IMAGE_CHECKBOX_GAP,
         scaled_action_gap: int = IMAGE_ACTION_ICON_GAP,
+        priority: int = PRIORITY_VISIBLE,
+        enqueue: bool = True,
+        placeholder_bg_hex: str = "",
     ) -> None:
         """Draw a thumbnail below an optional checkbox/action strip with a label underneath."""
         path, _ = parse_image_cell(raw_val)
@@ -484,13 +518,24 @@ class TableRenderer:
         box_h = max(0, int(thumb_bottom - thumb_top))
 
         if thumbnail_cache is not None and box_w > 0 and box_h > 0:
-            photo = thumbnail_cache.get_thumbnail(path, box_w, box_h)
+            photo = thumbnail_cache.get_thumbnail(path, box_w, box_h, priority=priority, enqueue=enqueue)
             if photo is not None:
                 canvas.create_image(
                     (x_left + x_right) / 2,
                     (thumb_top + thumb_bottom) / 2,
                     image=photo,
                     anchor="center",
+                    tags=("table_thumbnail",),
+                )
+            elif placeholder_bg_hex:
+                canvas.create_rectangle(
+                    x_left + scaled_padding,
+                    thumb_top,
+                    x_right - scaled_padding,
+                    thumb_bottom,
+                    fill=placeholder_bg_hex,
+                    outline="",
+                    tags=("table_thumbnail_placeholder",),
                 )
 
         display_str = format_cell(col_index, raw_val) if format_cell is not None else resolve_image_label(raw_val, None)

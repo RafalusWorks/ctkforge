@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 import tkinter as tk
 from contextlib import suppress
 from pathlib import Path
@@ -11,15 +13,43 @@ import customtkinter as ctk
 import pytest
 from PIL import Image
 
+import ctkforge.thumbnail_cache as tc
 from ctkforge.geometry import scale
 from ctkforge.image_controls import get_image_action_rects
 from ctkforge.table import CTkTable
 from ctkforge.table.constants import DEFAULT_IMAGE_COLUMN_WIDTH, MIN_COLUMN_WIDTH
 from ctkforge.thumbnail_cache import (
+    ThumbnailCache,
     extract_image_sort_key,
     parse_image_cell,
     resolve_image_label,
 )
+
+
+def _wait_for_cache(root: ctk.CTk, cache: ThumbnailCache, timeout: float = 5.0) -> None:
+    """Pump the Tk event loop until all queued background thumbnails finish."""
+    deadline = time.monotonic() + timeout
+    while cache.has_pending:
+        root.update()
+        if time.monotonic() >= deadline:
+            raise AssertionError("Timed out waiting for background thumbnails to load")
+        time.sleep(0.005)
+    root.update()
+
+
+def _get_thumbnail_async(
+    root: ctk.CTk,
+    cache: ThumbnailCache,
+    path: Path | str,
+    box_w: int,
+    box_h: int,
+) -> Any:
+    """Request a thumbnail through the non-blocking cache and wait for it to finish."""
+    photo = cache.get_thumbnail(path, box_w, box_h)
+    if photo is None:
+        _wait_for_cache(root, cache)
+        photo = cache.get_thumbnail(path, box_w, box_h)
+    return photo
 
 DEMO_HEADERS: list[str] = ["ID", "Name", "Department", "Salary (£)", "Status"]
 DEMO_SORT_KEY: dict[int | str, str] = {0: "int", 3: "int"}
@@ -1595,6 +1625,7 @@ def test_image_columns_rendering_alignment_and_fallback(tmp_path: Path) -> None:
     try:
         table.pack(fill="both", expand=True)
         root.update()
+        _wait_for_cache(root, table._thumbnail_cache)
 
         canvas = table._table_canvas
         image_items = [item for item in canvas.find_all() if canvas.type(item) == "image"]
@@ -1620,22 +1651,22 @@ def test_image_columns_rendering_alignment_and_fallback(tmp_path: Path) -> None:
         assert text_items.count("wide.png") == 1
 
         # Verify scaling rules directly through the cache
-        tiny_photo = table._thumbnail_cache.get_thumbnail(tiny_path, 120, 80)
+        tiny_photo = _get_thumbnail_async(root, table._thumbnail_cache, tiny_path, 120, 80)
         assert tiny_photo is not None
         assert (tiny_photo.width(), tiny_photo.height()) == (16, 16)
 
-        wide_photo = table._thumbnail_cache.get_thumbnail(wide_path, 120, 80)
+        wide_photo = _get_thumbnail_async(root, table._thumbnail_cache, wide_path, 120, 80)
         assert wide_photo is not None
         assert wide_photo.width() <= 120 and wide_photo.height() <= 80
         assert abs((wide_photo.width() / wide_photo.height()) - 2.0) < 0.05
 
-        exif_photo = table._thumbnail_cache.get_thumbnail(exif_path, 120, 80)
+        exif_photo = _get_thumbnail_async(root, table._thumbnail_cache, exif_path, 120, 80)
         assert exif_photo is not None
         assert exif_photo.height() > exif_photo.width()
 
         # Missing and corrupt images return the shared broken placeholder without crashing
-        missing_photo = table._thumbnail_cache.get_thumbnail(missing_path, 120, 80)
-        corrupt_photo = table._thumbnail_cache.get_thumbnail(corrupt_path, 120, 80)
+        missing_photo = _get_thumbnail_async(root, table._thumbnail_cache, missing_path, 120, 80)
+        corrupt_photo = _get_thumbnail_async(root, table._thumbnail_cache, corrupt_path, 120, 80)
         assert missing_photo is not None
         assert corrupt_photo is missing_photo
     finally:
@@ -1667,6 +1698,7 @@ def test_image_columns_dynamic_labels_and_cache(tmp_path: Path) -> None:
     try:
         table.pack(fill="both", expand=True)
         root.update()
+        _wait_for_cache(root, table._thumbnail_cache)
 
         assert table.cget("image_cache_size") == 2
         loads_after_initial = table._thumbnail_cache._load_count
@@ -1687,6 +1719,7 @@ def test_image_columns_dynamic_labels_and_cache(tmp_path: Path) -> None:
 
         # Loading a third distinct path evicts the least-recently-used entry
         table._thumbnail_cache.get_thumbnail(paths[2], 100, 60)
+        _wait_for_cache(root, table._thumbnail_cache)
         assert table._thumbnail_cache.size == 2
 
         # Replacing values keeps cached thumbnails intact
@@ -1697,6 +1730,7 @@ def test_image_columns_dynamic_labels_and_cache(tmp_path: Path) -> None:
         # Changing row_height clears cached thumbnails so they regenerate at the new size
         table.configure(row_height=120)
         root.update()
+        _wait_for_cache(root, table._thumbnail_cache)
         assert table._thumbnail_cache._load_count > loads_after_initial
 
         # Explicit clear empties the cache
@@ -1919,6 +1953,7 @@ def test_image_checkboxes_hit_testing_and_state(tmp_path: Path) -> None:
     try:
         table.pack(fill="both", expand=True)
         root.update()
+        _wait_for_cache(root, table._thumbnail_cache)
 
         canvas = table._table_canvas
         assert len(canvas.find_withtag("image_checkbox")) == 0
@@ -1931,9 +1966,11 @@ def test_image_checkboxes_hit_testing_and_state(tmp_path: Path) -> None:
         select_events.clear()
 
         # Enabling image_checkboxes clears the thumbnail cache and draws checkboxes on non-blank cells
+        _wait_for_cache(root, table._thumbnail_cache)
         loads_before = table._thumbnail_cache._load_count
         table.configure(image_checkboxes=True)
         root.update()
+        _wait_for_cache(root, table._thumbnail_cache)
         assert table._thumbnail_cache._load_count > loads_before
 
         checkbox_items = canvas.find_withtag("image_checkbox")
@@ -2058,15 +2095,18 @@ def test_image_action_icons_hit_testing_and_callbacks(tmp_path: Path) -> None:
     try:
         table.pack(fill="both", expand=True)
         root.update()
+        _wait_for_cache(root, table._thumbnail_cache)
 
         canvas = table._table_canvas
         assert len(canvas.find_withtag("image_action_expand")) == 0
         assert len(canvas.find_withtag("image_action_remove")) == 0
 
         # Turning on only expand reserves the top strip and places expand in the far-right corner
+        _wait_for_cache(root, table._thumbnail_cache)
         loads_before = table._thumbnail_cache._load_count
         table.configure(image_expand_button=True)
         root.update()
+        _wait_for_cache(root, table._thumbnail_cache)
         assert table._thumbnail_cache._load_count > loads_before
         assert len(canvas.find_withtag("image_action_expand")) > 0
         assert len(canvas.find_withtag("image_action_remove")) == 0
@@ -2141,6 +2181,7 @@ def test_image_action_icons_hit_testing_and_callbacks(tmp_path: Path) -> None:
         loads_before_off = table._thumbnail_cache._load_count
         table.configure(image_expand_button=False, image_remove_button=False)
         root.update()
+        _wait_for_cache(root, table._thumbnail_cache)
         assert table._thumbnail_cache._load_count > loads_before_off
         assert len(canvas.find_withtag("image_action_expand")) == 0
         assert len(canvas.find_withtag("image_action_remove")) == 0
@@ -2317,6 +2358,154 @@ def test_rough_edge_fixes_formatters_selection_checks_sort_and_macos() -> None:
         assert [row[2] for row in table.get()] == ["N/A", "v1.2.3", "$1,420.50"]
     finally:
         table.destroy()
+        root.destroy()
+
+
+def test_table_font_objects_reused_across_redraws(monkeypatch: pytest.MonkeyPatch) -> None:
+    """TableRenderer reuses cached measuring font objects instead of creating new ones per redraw."""
+    import ctkforge.table.canvas_renderer as cr
+
+    root = ctk.CTk()
+    root.geometry("600x400+9999+9999")
+    root.deiconify()
+    table = CTkTable(
+        root,
+        width=600,
+        height=400,
+        headers=["Name", "Role"],
+        values=[[f"User {i}", "Engineer"] for i in range(10)],
+    )
+    try:
+        table.pack(fill="both", expand=True)
+        root.update()
+
+        body_font_obj = table._style.body_font_obj
+        header_font_obj = table._style.header_font_obj
+        created_fonts = 0
+        real_font = cr.tkfont.Font
+
+        def _counting_font(*args: Any, **kwargs: Any) -> Any:
+            nonlocal created_fonts
+            created_fonts += 1
+            return real_font(*args, **kwargs)
+
+        monkeypatch.setattr(cr.tkfont, "Font", _counting_font)
+        for _ in range(5):
+            table._redraw()
+
+        assert created_fonts == 0
+        assert table._style.body_font_obj is body_font_obj
+        assert table._style.header_font_obj is header_font_obj
+
+        table.configure(font=("Arial", 14), header_font=("Arial", 15, "bold"))
+        root.update()
+        assert table._style.body_font_obj is not body_font_obj
+        assert table._style.header_font_obj is not header_font_obj
+        # StyleResolver.update_fonts() builds the 2 new cached measuring fonts on configure.
+        assert created_fonts == 2
+
+        created_fonts = 0
+        for _ in range(5):
+            table._redraw()
+        assert created_fonts == 0
+    finally:
+        table.destroy()
+        root.destroy()
+
+
+def test_table_image_placeholder_scroll_coalesce_and_destroy_mid_load(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Table draws placeholders while loading, coalesces scroll bursts, and destroys cleanly mid-load."""
+    photos: list[Path] = []
+    for idx in range(4):
+        img_path = tmp_path / f"tbl_{idx}.png"
+        Image.new("RGB", (80, 60), (40 * idx, 100, 180)).save(img_path)
+        photos.append(img_path)
+
+    started = threading.Event()
+    gate = threading.Event()
+    real_decode = tc._decode_image_to_pil
+
+    def _gated_decode(file_path: Path, box_w: int, box_h: int) -> Image.Image | None:
+        started.set()
+        gate.wait(timeout=2.0)
+        return real_decode(file_path, box_w, box_h)
+
+    monkeypatch.setattr(tc, "_decode_image_to_pil", _gated_decode)
+
+    root = ctk.CTk()
+    root.geometry("600x400+9999+9999")
+    root.deiconify()
+    values = [[photos[i % 4], f"Row {i}"] for i in range(40)]
+    table = CTkTable(
+        root,
+        width=600,
+        height=400,
+        headers=["Photo", "Name"],
+        values=values,
+        column_types={"Photo": "image"},
+        row_height=80,
+    )
+    try:
+        table.pack(fill="both", expand=True)
+        root.update()
+        assert started.wait(timeout=2.0)
+
+        canvas = table._table_canvas
+        assert len(canvas.find_withtag("table_thumbnail_placeholder")) > 0
+        assert len(canvas.find_withtag("table_thumbnail")) == 0
+
+        gate.set()
+        _wait_for_cache(root, table._thumbnail_cache)
+        assert len(canvas.find_withtag("table_thumbnail_placeholder")) == 0
+        assert len(canvas.find_withtag("table_thumbnail")) > 0
+
+        # Rapid wheel scroll burst coalesces into far fewer redraws
+        redraw_count = 0
+        original_redraw = table._redraw
+
+        def _counting_redraw() -> None:
+            nonlocal redraw_count
+            redraw_count += 1
+            original_redraw()
+
+        table._redraw = _counting_redraw  # type: ignore[method-assign]
+        table._scroll_controller._redraw = _counting_redraw
+        table._scroll_controller._last_redraw_time = 0.0
+
+        class _WheelEvent:
+            delta = -120
+
+        for _ in range(25):
+            table._scroll_controller._on_mousewheel_v(_WheelEvent())
+
+        deadline = time.monotonic() + 0.06
+        while time.monotonic() < deadline:
+            root.update()
+            time.sleep(0.005)
+
+        assert redraw_count <= 4
+
+        # Clear cache to trigger another in-flight decode, then destroy mid-load
+        gate.clear()
+        started.clear()
+        table.clear_image_cache(redraw=True)
+        assert started.wait(timeout=2.0)
+
+        cache = table._thumbnail_cache
+        table.destroy()
+        gate.set()
+        deadline = time.monotonic() + 0.08
+        while time.monotonic() < deadline:
+            root.update()
+            time.sleep(0.005)
+        assert cache._closed is True
+    finally:
+        gate.set()
+        if table.winfo_exists():
+            table.destroy()
         root.destroy()
 
 

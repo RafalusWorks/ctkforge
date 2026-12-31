@@ -101,6 +101,28 @@ class GalleryLayout:
         return None
 
     @staticmethod
+    def get_row_ranges(
+        metrics: GridMetrics,
+        scroll_y: float,
+        canvas_h: int,
+        overscan_rows: int,
+    ) -> tuple[int, int, int, int]:
+        """Return (start_row, end_row, visible_start_row, visible_end_row) half-open ranges."""
+        if metrics.rows == 0 or canvas_h <= 0:
+            return (0, 0, 0, 0)
+
+        top_content_y = max(0.0, scroll_y - metrics.base_gap)
+        bottom_content_y = max(0.0, scroll_y + canvas_h - metrics.base_gap)
+        first_visible = int(top_content_y // metrics.row_pitch)
+        last_visible = int(bottom_content_y // metrics.row_pitch)
+
+        visible_start_row = max(0, first_visible)
+        visible_end_row = min(metrics.rows, last_visible + 1)
+        start_row = max(0, first_visible - overscan_rows)
+        end_row = min(metrics.rows, last_visible + overscan_rows + 1)
+        return (start_row, end_row, visible_start_row, visible_end_row)
+
+    @staticmethod
     def get_visible_row_range(
         metrics: GridMetrics,
         scroll_y: float,
@@ -108,14 +130,5 @@ class GalleryLayout:
         overscan_rows: int,
     ) -> tuple[int, int]:
         """Return the (start_row, end_row) half-open range of rows to render including overscan."""
-        if metrics.rows == 0 or canvas_h <= 0:
-            return (0, 0)
-
-        top_content_y = max(0.0, scroll_y - metrics.base_gap)
-        bottom_content_y = max(0.0, scroll_y + canvas_h - metrics.base_gap)
-        first_visible = int(top_content_y // metrics.row_pitch)
-        last_visible = int(bottom_content_y // metrics.row_pitch)
-
-        start_row = max(0, first_visible - overscan_rows)
-        end_row = min(metrics.rows, last_visible + overscan_rows + 1)
+        start_row, end_row, _, _ = GalleryLayout.get_row_ranges(metrics, scroll_y, canvas_h, overscan_rows)
         return (start_row, end_row)

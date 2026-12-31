@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -10,6 +12,7 @@ import customtkinter as ctk
 import pytest
 from PIL import Image
 
+import ctkforge.thumbnail_cache as tc
 from ctkforge import CTkGallery
 from ctkforge.gallery.constants import TK_SHIFT_MASK
 from ctkforge.gallery.layout import GalleryLayout
@@ -22,6 +25,17 @@ from ctkforge.image_controls import (
     get_image_action_rects,
     get_image_checkbox_rect,
 )
+
+
+def _wait_for_thumbnails(root: ctk.CTk, gallery: CTkGallery, timeout: float = 5.0) -> None:
+    """Pump the Tk event loop until all queued background thumbnails finish."""
+    deadline = time.monotonic() + timeout
+    while gallery._thumbnail_cache.has_pending:
+        root.update()
+        if time.monotonic() >= deadline:
+            raise AssertionError("Timed out waiting for background thumbnails to load")
+        time.sleep(0.005)
+    root.update()
 
 
 @dataclass(slots=True)
@@ -167,6 +181,7 @@ def test_item_shapes_blank_missing_and_corrupt(root: ctk.CTk, tmp_path: Path) ->
     try:
         gallery.pack(fill="both", expand=True)
         root.update()
+        _wait_for_thumbnails(root, gallery)
 
         assert gallery.get_displayed_label(0) == photos[0].name
         assert gallery.get_displayed_label(1) == photos[1].name
@@ -219,10 +234,12 @@ def test_top_strip_controls_callbacks_and_cache(root: ctk.CTk, tmp_path: Path) -
     try:
         gallery.pack(fill="both", expand=True)
         root.update()
+        _wait_for_thumbnails(root, gallery)
 
         loads_no_strip = gallery._thumbnail_cache._load_count
         gallery.configure(expand_button=True)
         root.update()
+        _wait_for_thumbnails(root, gallery)
         # Reserving the top strip clears thumbnails and reloads them
         assert gallery._thumbnail_cache._load_count > loads_no_strip
 
@@ -340,6 +357,7 @@ def test_formatter_and_thumbnail_cache_behavior(root: ctk.CTk, tmp_path: Path) -
     try:
         gallery.pack(fill="both", expand=True)
         root.update()
+        _wait_for_thumbnails(root, gallery)
 
         assert gallery.get_displayed_label(0) == "Name: photo_00"
         assert gallery.get_formatter() is not None
@@ -440,6 +458,7 @@ def test_hover_cursor_theme_and_resize_cache_invalidation(root: ctk.CTk, tmp_pat
     try:
         gallery.pack(fill="both", expand=True)
         root.update()
+        _wait_for_thumbnails(root, gallery)
 
         assert gallery.cget("card_hover_color") is None
         metrics = gallery._get_metrics()
@@ -477,8 +496,199 @@ def test_hover_cursor_theme_and_resize_cache_invalidation(root: ctk.CTk, tmp_pat
         # Changing card dimensions invalidates thumbnail cache
         gallery.configure(card_width=150, card_height=140)
         root.update()
+        _wait_for_thumbnails(root, gallery)
         assert gallery._thumbnail_cache._load_count > loads_before_mode
         assert gallery.cget("card_width") == 150
         assert gallery.cget("card_height") == 140
     finally:
         gallery.destroy()
+
+
+def test_loading_placeholder_replaced_by_thumbnail(
+    root: ctk.CTk,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Placeholder rectangles appear right away and swap to real thumbnails after decoding."""
+    photos = _make_sample_images(tmp_path, count=3)
+    gate = threading.Event()
+    real_decode = tc._decode_image_to_pil
+
+    def _gated_decode(file_path: Path, box_w: int, box_h: int) -> Image.Image | None:
+        gate.wait(timeout=2.0)
+        return real_decode(file_path, box_w, box_h)
+
+    monkeypatch.setattr(tc, "_decode_image_to_pil", _gated_decode)
+    gallery = CTkGallery(root, width=700, height=400, items=photos)
+    try:
+        gallery.pack(fill="both", expand=True)
+        root.update()
+
+        assert len(gallery._canvas.find_withtag("gallery_thumbnail_placeholder")) == 3
+        assert len(gallery._canvas.find_withtag("gallery_thumbnail")) == 0
+
+        gate.set()
+        _wait_for_thumbnails(root, gallery)
+
+        assert len(gallery._canvas.find_withtag("gallery_thumbnail_placeholder")) == 0
+        assert len(gallery._canvas.find_withtag("gallery_thumbnail")) == 3
+    finally:
+        gate.set()
+        gallery.destroy()
+
+
+def test_visible_priority_and_drop_scrolled_past(
+    root: ctk.CTk,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Visible cards queue ahead of overscan, and scrolling drops unstarted top-row jobs."""
+    items = _make_sample_images(tmp_path, count=45)
+    gate = threading.Event()
+    real_decode = tc._decode_image_to_pil
+
+    def _gated_decode(file_path: Path, box_w: int, box_h: int) -> Image.Image | None:
+        gate.wait(timeout=2.0)
+        return real_decode(file_path, box_w, box_h)
+
+    monkeypatch.setattr(tc, "_decode_image_to_pil", _gated_decode)
+    pool = tc._get_worker_pool()
+    real_submit = pool.submit_batch
+    recorded_jobs: list[tc._DecodeJob] = []
+
+    def _spy_submit(jobs: list[tc._DecodeJob], cancel_jobs: list[tc._DecodeJob] | None = None) -> None:
+        recorded_jobs.extend(jobs)
+        real_submit(jobs, cancel_jobs)
+
+    monkeypatch.setattr(pool, "submit_batch", _spy_submit)
+    gallery = CTkGallery(root, width=600, height=220, items=items)
+    try:
+        gallery.pack(fill="both", expand=True)
+        root.update()
+
+        priorities = [job.priority for job in recorded_jobs]
+        assert tc.PRIORITY_VISIBLE in priorities
+        assert tc.PRIORITY_OVERSCAN in priorities
+        # Every visible job submitted in the initial batch comes before the first overscan job.
+        first_overscan = priorities.index(tc.PRIORITY_OVERSCAN)
+        assert all(p == tc.PRIORITY_VISIBLE for p in priorities[:first_overscan])
+        assert all(p == tc.PRIORITY_OVERSCAN for p in priorities[first_overscan:])
+
+        initial_jobs = list(recorded_jobs)
+        gallery.scroll_to(44)
+        root.update()
+
+        assert any(job.cancelled and not job.started for job in initial_jobs)
+    finally:
+        gate.set()
+        gallery.destroy()
+
+
+def test_rapid_scroll_burst_coalesced(root: ctk.CTk, tmp_path: Path) -> None:
+    """Rapid wheel ticks collapse into far fewer redraws while preserving the final offset."""
+    photos = _make_sample_images(tmp_path, count=2)
+    items = [photos[i % 2] for i in range(120)]
+    gallery = CTkGallery(root, width=600, height=380, items=items)
+    try:
+        gallery.pack(fill="both", expand=True)
+        root.update()
+        _wait_for_thumbnails(root, gallery)
+
+        redraw_count = 0
+        original_redraw = gallery._redraw
+
+        def _counting_redraw() -> None:
+            nonlocal redraw_count
+            redraw_count += 1
+            original_redraw()
+
+        gallery._redraw = _counting_redraw  # type: ignore[method-assign]
+        gallery._scroll_controller._redraw = _counting_redraw
+        gallery._scroll_controller._last_redraw_time = 0.0
+
+        for _ in range(25):
+            gallery._scroll_controller._on_mousewheel(_Event(delta=-120))
+
+        assert gallery._scroll_controller.scroll_y > 0.0
+        deadline = time.monotonic() + 0.06
+        while time.monotonic() < deadline:
+            root.update()
+            time.sleep(0.005)
+
+        assert redraw_count <= 4
+    finally:
+        gallery.destroy()
+
+
+def test_stale_inflight_decode_discarded_after_clear(
+    root: ctk.CTk,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Clearing the cache discards in-flight results from the older generation."""
+    photo = _make_sample_images(tmp_path, count=1)[0]
+    started = threading.Event()
+    release = threading.Event()
+    real_decode = tc._decode_image_to_pil
+
+    def _blocking_decode(file_path: Path, box_w: int, box_h: int) -> Image.Image | None:
+        started.set()
+        release.wait(timeout=2.0)
+        return real_decode(file_path, box_w, box_h)
+
+    monkeypatch.setattr(tc, "_decode_image_to_pil", _blocking_decode)
+    gallery = CTkGallery(root, width=600, height=380, items=[photo])
+    try:
+        gallery.pack(fill="both", expand=True)
+        root.update()
+        assert started.wait(timeout=2.0)
+
+        gallery.clear_image_cache(redraw=False)
+        release.set()
+        deadline = time.monotonic() + 0.08
+        while time.monotonic() < deadline:
+            root.update()
+            time.sleep(0.005)
+
+        assert gallery._thumbnail_cache.size == 0
+        assert gallery._thumbnail_cache._load_count == 0
+    finally:
+        release.set()
+        gallery.destroy()
+
+
+def test_destroy_mid_load_is_clean(
+    root: ctk.CTk,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Destroying a gallery while thumbnails are decoding produces no TclError or live non-daemon workers."""
+    photos = _make_sample_images(tmp_path, count=4)
+    started = threading.Event()
+    release = threading.Event()
+    real_decode = tc._decode_image_to_pil
+
+    def _slow_decode(file_path: Path, box_w: int, box_h: int) -> Image.Image | None:
+        started.set()
+        release.wait(timeout=2.0)
+        return real_decode(file_path, box_w, box_h)
+
+    monkeypatch.setattr(tc, "_decode_image_to_pil", _slow_decode)
+    gallery = CTkGallery(root, width=700, height=400, items=photos)
+    gallery.pack(fill="both", expand=True)
+    root.update()
+    assert started.wait(timeout=2.0)
+
+    cache = gallery._thumbnail_cache
+    gallery.destroy()
+    release.set()
+
+    deadline = time.monotonic() + 0.08
+    while time.monotonic() < deadline:
+        root.update()
+        time.sleep(0.005)
+
+    assert cache._closed is True
+    thumb_threads = [t for t in threading.enumerate() if t.name.startswith("ctkforge-thumb-")]
+    assert thumb_threads
+    assert all(t.daemon for t in thumb_threads)

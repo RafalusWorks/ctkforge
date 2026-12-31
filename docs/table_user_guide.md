@@ -481,7 +481,12 @@ Mark columns as `"image"` with `column_types` to display thumbnails stacked abov
   * Both icons only trigger your callbacks (`on_image_expand(row_id, col)` and `on_image_remove(row_id, col)`). They do **not** open a viewer, delete the row, change selection, or toggle checkboxes on their own.
 * **Clipboard**: When `copyable=True`, `Ctrl+C` copies each visible image column's label text (file name, custom label, formatter output, or `""` for blank cells). Hidden image columns and trailing surplus fields are excluded in both row and cell modes.
 * **Sorting**: Defaults to case-insensitive file name; override with `sort_key` when needed.
-* **Cache Refresh**: Call `table.clear_image_cache()` after overwriting image files on disk.
+* **Smooth Background Loading**: You do not need any extra options for large photo lists:
+  * Photos load in the background (up to 4 at a time across the app), prioritizing cells on screen and skipping scrolled-past rows that have not started yet.
+  * Each loading photo cell shows a subtle shaded box (matched to Light or Dark mode) until the real image is ready.
+  * Rapid scrolling and window resizes are grouped to about 60 redraws per second. If dragging a divider or resizing the window changes an image column's width, new thumbnail loads wait briefly (~100 ms) until the size settles.
+  * Closing the window or calling `destroy()` stops any leftover background loading and redraw timers automatically.
+* **Cache Size & Refresh**: Up to `256` thumbnails stay in memory by default (`image_cache_size=256`). If you scroll back past older rows, they reload smoothly in the background. Call `table.clear_image_cache()` after overwriting image files on disk.
 
 ```python
 # Image column showing all cell value forms and a double-click callback.

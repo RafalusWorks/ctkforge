@@ -5,10 +5,17 @@ All notable changes to `ctkforge` are documented here.
 ## [Unreleased]
 
 ### Added
+- `CTkGallery` & `CTkTable`: Added automatic background thumbnail loading using one shared pool of up to 4 daemon worker threads, with visible-first priority, automatic cancellation of scrolled-past queued work, and soft theme-matched loading placeholders while images decode.
+- `CTkGallery` & `CTkTable`: Added clean `destroy()` overrides that cancel pending scroll, resize, and UI flush timers and stop queued thumbnail work.
 - `CTkTable`: Added `deselect_cell(row_index, col_index, notify=True)` to match `deselect_row()`.
 - `CTkTable`: Bound `<Command-c>` and `<Command-a>` on macOS (`darwin`) alongside `<Control-c>` and `<Control-a>`.
 
 ### Changed
+- **Breaking (internal):** `ctkforge.thumbnail_cache.ThumbnailCache.get_thumbnail()` is now **non-blocking only** (no legacy blocking wrapper). It returns a cached `PhotoImage` (or broken-image placeholder) immediately, or returns `None` while scheduling background decoding.
+- `CTkGallery` & `CTkTable`: Rapid scroll and resize events now group into roughly 60 redraws per second (~16 ms). While dragging a `CTkTable` column divider or resizing a viewport that changes image column widths, new thumbnail loads wait briefly (~100 ms) until the size settles.
+- `ThumbnailCache`: Trimmed wasted per-photo work by removing duplicate file-existence checks, rotating only photos that actually carry an EXIF orientation tag (in place), and shrinking with `Image.Resampling.BILINEAR` plus `reducing_gap` and JPEG `draft()`.
+- `CTkTable`: Cached default body and header `tkfont.Font` measuring objects in `StyleResolver` instead of recreating them on every redraw.
+- `examples/demo_gallery_folder_browser.py`: Removed the `image_cache_size=1024` override so the demo exercises the default `DEFAULT_IMAGE_CACHE_SIZE = 256`.
 - `CTkTable`: `select_row()` / `deselect_row()` now no-op outside `selection_target="row"`, and `select_cell()` / `deselect_cell()` now no-op outside `selection_target="cell"` (without firing `on_select`).
 - `CTkTable`: `set_cell_checked()` now no-ops on non-image columns instead of storing hidden checked state in memory.
 - `CTkTable`: `sort_key="int"` and `sort_key="float"` now extract the first numeric token via regex instead of concatenating all digits across the string (e.g. `"Item 10 v2"` now sorts as `10` instead of `102`).
