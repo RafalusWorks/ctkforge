@@ -2,7 +2,7 @@
 
 All notable changes to `ctkforge` are documented here.
 
-## [Unreleased]
+## [0.7.0] - 2027-01-01
 
 ### Added
 - `CTkTable` & `CTkGallery`: Added an internal shared data engine (`src/ctkforge/data_store.py`) that holds original records, permanent record IDs, 1-tick-per-record checkmarks, live filtering + `checked_only` toggle + sorting, and change notifications. Connect the two views in one line with `data=table.cget("data")` or `data=gallery.cget("data")` so edits, deletions, ticks, filters, and sorting stay live-synced across both views with no extra class to learn.
