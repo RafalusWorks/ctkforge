@@ -57,7 +57,7 @@ def unscale(target: Any, *values: float) -> int | tuple[int, ...]:
         raise ValueError("unscale() requires at least one value to convert.")
 
     scaling = _get_scaling(target)
-    result = tuple(round(v / scaling) if scaling else round(v) for v in values)
+    result = tuple(round(v / scaling) for v in values)
     return result[0] if len(result) == 1 else result
 
 
@@ -92,5 +92,5 @@ def scale(target: Any, *values: float) -> int | tuple[int, ...]:
         raise ValueError("scale() requires at least one value to convert.")
 
     scaling = _get_scaling(target)
-    result = tuple(round(v * scaling) if scaling else round(v) for v in values)
+    result = tuple(round(v * scaling) for v in values)
     return result[0] if len(result) == 1 else result

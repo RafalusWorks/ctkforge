@@ -276,11 +276,11 @@ def run_table_test_suite(table: CTkTable, root: ctk.CTk) -> None:
     print("[14/25] Delete Row: PASSED", flush=True)
 
     # 15. Auto-Fit Column & Dynamic Style Configuration
-    assert table.get_displayed_header(1) == table.get_header(1), "Unsorted header should match base title"
+    assert table._get_displayed_header(1) == table.get_header(1), "Unsorted header should match base title"
     table.sort_by(1, ascending=True)
-    assert "▲" in table.get_displayed_header(1), "Sorted header should display up arrow"
+    assert "▲" in table._get_displayed_header(1), "Sorted header should display up arrow"
     table.sort_by(1, ascending=False)
-    assert "▼" in table.get_displayed_header(1), "Descending header should display down arrow"
+    assert "▼" in table._get_displayed_header(1), "Descending header should display down arrow"
     table.clear_sort()
 
     table.auto_fit_column(1)
@@ -2549,8 +2549,8 @@ def test_table_filter_selection_remap_and_colors(tmp_path: Path) -> None:
 
         # Header-name and callable sorting
         table.sort_by(lambda row: len(row[1]), ascending=True)
-        assert "▲" not in table.get_displayed_header("Score")
-        assert "▼" not in table.get_displayed_header("Score")
+        assert "▲" not in table._get_displayed_header("Score")
+        assert "▼" not in table._get_displayed_header("Score")
 
         # Restore Score sort, then filter out Charlie -> loses selection, keeps tick & color
         table.sort_by("Score", ascending=True)

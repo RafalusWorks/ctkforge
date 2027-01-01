@@ -45,23 +45,11 @@ class ColumnLayoutManager:
         format_cell: Callable[[int, Any], str] | None = None,
         is_image_column: Callable[[int], bool] | None = None,
     ) -> None:
-        """Wire the manager to the table through plain callbacks.
+        """Store column visibility/width rules and wire callbacks to the owning table.
 
-        Args:
-            widget: The table widget, used only to read the DPI scaling factor.
-            data_model: Source of row counts and cell text for auto-fit sampling.
-            show_columns: Initial visibility rules (a single bool or a scoped dict).
-            column_widths: Initial width rules (an int, "fill", or a scoped dict).
-            get_total_cols: Returns how many logical columns the table has.
-            get_headers: Returns the current header titles, or None when there are none.
-            get_canvas_width: Returns the current body canvas width in pixels.
-            normalize_scoped_dict: Splits a scoped dict into its default and per-column values.
-            resolve_col_index: Turns an index or header title into a logical column index.
-            create_text_measure_lookup: Builds a fresh per-column text measuring lookup.
-            on_layout_changed: Called after widths change so the table can redraw.
-            is_column_sortable: Checks whether a specific column header can be clicked to sort.
-            format_cell: Converts a cell value into its display string for auto-fit measuring.
-            is_image_column: Checks whether a column holds thumbnails and should stay fixed-width.
+        ``widget`` is used only to read DPI scaling. ``column_widths`` accepts a
+        pixel int, ``"fill"``, a per-column dict, or None. Columns identified by
+        ``is_image_column`` default to a fixed width and are skipped by auto-fit.
         """
         self._widget = widget
         self._data_store = data_store
@@ -141,16 +129,19 @@ class ColumnLayoutManager:
         self._column_widths = column_widths
 
     def set_column_width(self, col: int, width_px: int) -> None:
-        """Pin one column to a width given in on-screen pixels, leaving the other columns as they are."""
+        """Pin one column to a width in on-screen pixels, freezing any flexing 'fill' columns at their current widths first."""
         self._ensure_explicit_widths()
         self._column_widths[col] = unscale(self._widget, width_px)
 
     def calculate_geometry(self, canvas_width: int) -> tuple[list[int], list[int]]:
-        """Calculate each visible column's pixel width and its running start offsets.
+        """Calculate each visible column's pixel width and running start offsets.
+
+        Every column width is clamped to at least MIN_COLUMN_WIDTH (scaled).
 
         Returns:
-            A pair of lists. The first holds one width per visible column. The second holds
-            the start offset of each visible column, plus the total content width as its last item.
+            ``(col_widths, col_offsets)`` where ``col_offsets`` has one start offset
+            per visible column plus the total content width as its final entry.
+            Returns ``([], [0])`` when no columns are visible.
         """
         visible_cols = self.get_visible_columns()
         if not visible_cols:
@@ -192,15 +183,13 @@ class ColumnLayoutManager:
         return col_widths, col_offsets
 
     def _is_col_image(self, col: int) -> bool:
-        """Return whether a column is marked as an image column."""
         return self._is_image_column is not None and bool(self._is_image_column(col))
 
     def _default_target_for_col(self, col: int) -> int | str:
-        """Return the fallback width target for a column when no explicit size is set."""
         return DEFAULT_IMAGE_COLUMN_WIDTH if self._is_col_image(col) else "fill"
 
     def _resolve_width_targets(self, visible_cols: list[int]) -> list[int | str]:
-        """Pick a width target per visible column: a logical pixel width, or "fill" to share leftover space."""
+        """Resolve each visible column to a clamped logical pixel width (at least MIN_COLUMN_WIDTH) or 'fill'."""
         raw_widths = self._column_widths
 
         if raw_widths is None or (isinstance(raw_widths, str) and raw_widths.lower() == "fill"):
@@ -244,7 +233,13 @@ class ColumnLayoutManager:
     # -------------------------------------------------------------------------
 
     def auto_fit_columns(self, columns: list[int | str] | None = None) -> None:
-        """Snap the given columns (or all visible ones) to fit their header and cell text, then redraw."""
+        """Snap the given columns (or all visible non-image columns when None) to fit their text, then redraw.
+
+        Silently skips image columns and unresolved keys, and does nothing when no
+        valid targets exist. Samples at most AUTOFIT_SAMPLE_ROWS visible rows,
+        reserves room for sort arrows on sortable/sorted headers, and freezes any
+        flexing 'fill' columns to explicit pixel widths first.
+        """
         total_cols = self._get_total_cols()
         if total_cols == 0:
             return
@@ -286,7 +281,7 @@ class ColumnLayoutManager:
         self._on_layout_changed()
 
     def auto_fit_column(self, col_index: int | str) -> None:
-        """Snap a single column to fit its header and cell text, leaving other columns untouched."""
+        """Snap a single column to fit its header and sampled cell text (freezes 'fill' columns; no-op for image or unknown columns)."""
         self.auto_fit_columns([col_index])
 
     def _resolve_auto_fit_targets(self, columns: list[int | str] | None, total_cols: int) -> list[int]:
@@ -302,7 +297,6 @@ class ColumnLayoutManager:
         return targets
 
     def _sample_column_text(self, col_index: int, sample_rows: int) -> list[str]:
-        """Read the text of the first few cells in a column for width measuring."""
         sample_values: list[str] = []
         for row in range(sample_rows):
             try:

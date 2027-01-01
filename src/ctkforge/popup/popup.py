@@ -1,15 +1,4 @@
-"""Main CTkPopup popup dialog.
-
-Shows an interactive modal dialog with:
-  - Standard widget configuration via .cget() and .configure()
-  - Primary 'text' parameter matching CustomTkinter conventions
-  - Semantic button roles with automatic hover styling
-  - DPI-aware geometry positioning without screen jumps
-  - Automatic switching to scrollable text boxes for long text
-
-Author: Rafalus
-Repository: https://github.com/RafalusWorks/ctkforge
-"""
+"""Modal dialog and message box widget for CustomTkinter."""
 
 import tkinter as tk
 from collections.abc import Callable
@@ -91,34 +80,19 @@ class CTkPopup(ctk.CTkToplevel):
         font: ctk.CTkFont | tuple[Any, ...] | None = None,
         **kwargs: Any,
     ) -> None:
-        """Initialize and display the CTkPopup dialog.
+        """Create and immediately show a modal CTkPopup dialog.
 
-        Args:
-            master: Parent window or frame.
-            title: OS window title text.
-            text: Primary message or prompt to display.
-            icon: Image object, file path, stock preset name, or None.
-            buttons: List of button strings, tuples, or dicts.
-            preset: Preset template name ('info', 'warning', 'error', 'question', 'success').
-            default_value: Value returned when pressing <Return>.
-            cancel_value: Value returned when pressing <Escape> or clicking 'X'.
-            on_close: Optional callback function invoked after close (on_close(result)).
-            sound: If True, plays system bell upon appearing.
-            wraplength: Maximum horizontal wrap width for short messages in logical pixels.
-            max_label_height: Threshold in logical pixels before switching to CTkTextbox.
-            width: Target dialog window width in logical pixels.
-            height: Optional explicit dialog window height in logical pixels.
-            corner_radius: Corner curvature of the popup frame.
-            border_width: Outline border thickness of the popup frame.
-            border_color: Outline border color of the popup frame.
-            fg_color: Frame background color or theme tuple.
-            text_color: Message text color or theme tuple.
-            font: Optional CustomTkinter font or font tuple for the message text.
-            **kwargs: Additional parameters forwarded to CTkToplevel.
+        See ``docs/popup.md`` for all parameters, button formats, and default rules.
+        Explicit arguments override values from ``preset``. Pass ``on_close`` for
+        callback mode (grabs focus right away), or call ``wait()`` to block for
+        the user's choice.
+
+        Raises:
+            ValueError: If ``preset`` is unknown or a button uses an unknown role.
         """
         super().__init__(master, **kwargs)
 
-        # 1. Immediately withdraw window to prevent geometry jump
+        # Hide the window right away so it does not jump before centering
         self.withdraw()
 
         self.on_close = on_close
@@ -140,13 +114,11 @@ class CTkPopup(ctk.CTkToplevel):
         self._preset = preset
         self._raw_buttons = buttons
 
-        # Child widget references for dynamic configuration
         self._icon_label: ctk.CTkLabel | None = None
         self._message_label: ctk.CTkLabel | None = None
         self._message_textbox: ctk.CTkTextbox | None = None
         self._action_buttons: list[ctk.CTkButton] = []
 
-        # 2. Resolve preset defaults, titles, buttons, and icon
         self._resolve_initial_state(
             title=title,
             icon=icon,
@@ -156,10 +128,8 @@ class CTkPopup(ctk.CTkToplevel):
             cancel_value=cancel_value,
         )
 
-        # 3. Setup window protocols and bindings
         self._setup_window()
 
-        # 4. Build visual interface and present dialog
         self._build_ui()
         self._center_and_reveal(reposition=True)
 
@@ -171,7 +141,6 @@ class CTkPopup(ctk.CTkToplevel):
             self.grab_set()
 
     def _validate_preset(self, preset_name: str) -> str:
-        """Ensure preset_name exists in self.PRESETS."""
         if preset_name not in self.PRESETS:
             expected = ", ".join(sorted(self.PRESETS))
             raise ValueError(f"Unknown preset {preset_name!r}; expected one of: {expected}")
@@ -186,13 +155,11 @@ class CTkPopup(ctk.CTkToplevel):
         default_value: Any,
         cancel_value: Any,
     ) -> None:
-        """Resolve preset defaults, title text, button actions, and icons."""
         preset_key = self._validate_preset(preset) if preset is not None else None
         self._preset_key = preset_key
 
         preset_config = self.PRESETS.get(preset_key, {}) if preset_key else {}
 
-        # Resolve title
         if title is not None:
             resolved_title = title
         elif preset_config.get("title"):
@@ -201,11 +168,9 @@ class CTkPopup(ctk.CTkToplevel):
             resolved_title = "Alert"
         self._title_text = _format_window_title(resolved_title)
 
-        # Resolve buttons
         raw_buttons = buttons if buttons is not None else preset_config.get("buttons")
         self._normalized_buttons = normalize_buttons(raw_buttons, role_colors=self.ROLE_COLORS)
 
-        # Resolve default (<Return>) and cancel (<Escape> and 'X') return values
         auto_default, auto_cancel = self._resolve_button_defaults()
 
         if default_value is not _SENTINEL:
@@ -222,12 +187,10 @@ class CTkPopup(ctk.CTkToplevel):
         else:
             self._cancel_value = auto_cancel
 
-        # Resolve icon
         icon_source = icon if icon is not None else preset_config.get("icon")
         self._icon_image = resolve_icon(icon_source, preset_name=preset_key, display_size=ICON_DISPLAY_SIZE)
 
     def _setup_window(self) -> None:
-        """Configure window decorations, transiency, and key bindings."""
         self.title(self._title_text)
         self.resizable(False, False)
 
@@ -242,7 +205,6 @@ class CTkPopup(ctk.CTkToplevel):
             self.bind("<F12>", self._print_debug_telemetry)
 
     def _build_ui(self) -> None:
-        """Construct the popup layout widgets."""
         self._main_frame = ctk.CTkFrame(
             self,
             corner_radius=self._corner_radius,
@@ -276,7 +238,6 @@ class CTkPopup(ctk.CTkToplevel):
         self._render_buttons()
 
     def _render_buttons(self) -> None:
-        """Render action buttons inside the button container."""
         for button in self._action_buttons:
             with suppress(tk.TclError):
                 button.destroy()
@@ -293,7 +254,6 @@ class CTkPopup(ctk.CTkToplevel):
             self._action_buttons.append(button)
 
     def _update_icon(self) -> None:
-        """Display, update, or remove the dialog icon widget."""
         if self._icon_image is not None:
             if self._icon_label is None:
                 self._icon_label = ctk.CTkLabel(
@@ -314,7 +274,7 @@ class CTkPopup(ctk.CTkToplevel):
             self._icon_label = None
 
     def _measure_text_height(self, text: str, wraplength: int, font: ctk.CTkFont | tuple[Any, ...] | None) -> int:
-        """Measure natural rendered height of wrapped text in logical pixels."""
+        """Measure wrapped text height in logical pixels using a temporary label."""
         measurement_label = ctk.CTkLabel(
             self,
             text=text,
@@ -328,7 +288,10 @@ class CTkPopup(ctk.CTkToplevel):
         return measured_height
 
     def _update_text(self) -> None:
-        """Render or update message text inside a label or scrollable text box."""
+        """Show the message in a label, or switch to a read-only textbox past ``_max_label_height``.
+
+        Uses ``Consolas`` in textbox mode whenever ``"Traceback"`` appears in the text.
+        """
         message_font = self._font if self._font is not None else ctk.CTkFont(size=MESSAGE_FONT_SIZE)
         text_height = self._measure_text_height(self._text, self._wraplength, message_font)
 
@@ -394,7 +357,7 @@ class CTkPopup(ctk.CTkToplevel):
             self._message_textbox.configure(state="disabled")
 
     def _calculate_coordinates(self, physical_width: int, physical_height: int) -> tuple[int, int]:
-        """Calculate physical (x, y) screen coordinates centered over master or monitor."""
+        """Return physical (x, y) coordinates centered on a visible master or the screen, never negative."""
         master = self.master
         master_is_visible = False
 
@@ -414,7 +377,7 @@ class CTkPopup(ctk.CTkToplevel):
         return max(0, target_x), max(0, target_y)
 
     def _center_and_reveal(self, reposition: bool = True) -> None:
-        """Calculate DPI-aware coordinates and reveal window without geometry jump."""
+        """Apply DPI-aware geometry; center and show when ``reposition`` is True, or resize in place."""
         self.update_idletasks()
 
         requested_width, requested_height = unscale(self, self.winfo_reqwidth(), self.winfo_reqheight())
@@ -436,13 +399,10 @@ class CTkPopup(ctk.CTkToplevel):
 
     @override
     def cget(self, attribute_name: str) -> Any:
-        """Retrieve popup widget configuration option.
+        """Return a popup option value, or ``"result"`` for the chosen return value.
 
-        Args:
-            attribute_name: Name of the property ('text', 'title', 'icon', etc.).
-
-        Returns:
-            The configured value.
+        See ``docs/popup.md`` for option details. Unknown names forward to
+        ``CTkToplevel.cget()``.
         """
         match attribute_name:
             case "text":
@@ -489,7 +449,6 @@ class CTkPopup(ctk.CTkToplevel):
                 return super().cget(attribute_name)
 
     def _configure_dimensions(self, kwargs: dict[str, Any]) -> bool:
-        """Configure dimension constraints and return True if geometry changed."""
         needs_regeometry = False
         if "width" in kwargs:
             self._width = int(kwargs.pop("width"))
@@ -501,7 +460,6 @@ class CTkPopup(ctk.CTkToplevel):
         return needs_regeometry
 
     def _configure_frame(self, kwargs: dict[str, Any]) -> None:
-        """Configure outer frame styling."""
         if "corner_radius" in kwargs:
             self._corner_radius = int(kwargs.pop("corner_radius"))
             self._main_frame.configure(corner_radius=self._corner_radius)
@@ -516,7 +474,6 @@ class CTkPopup(ctk.CTkToplevel):
             self._main_frame.configure(fg_color=self._fg_color)
 
     def _configure_text(self, kwargs: dict[str, Any]) -> bool:
-        """Configure text content, typography, and wrapping parameters."""
         text_changed = False
 
         if "text" in kwargs:
@@ -549,7 +506,6 @@ class CTkPopup(ctk.CTkToplevel):
         return False
 
     def _configure_icon(self, kwargs: dict[str, Any]) -> bool:
-        """Configure icon image and return True if geometry changed."""
         if "icon" in kwargs:
             self._icon_input = kwargs.pop("icon")
             self._icon_image = resolve_icon(
@@ -562,7 +518,10 @@ class CTkPopup(ctk.CTkToplevel):
         return False
 
     def _resolve_button_defaults(self) -> tuple[Any, Any]:
-        """Resolve default (<Return>) and cancel (<Escape>/X) values from current buttons."""
+        """Pick fallback Enter and Escape/X return values from the current buttons.
+
+        See ``docs/popup.md`` for the fallback priority rules.
+        """
         primary_btn = next(
             (b for b in self._normalized_buttons if b.get("role") == "primary"),
             None,
@@ -580,7 +539,7 @@ class CTkPopup(ctk.CTkToplevel):
         return default_value, cancel_value
 
     def _configure_buttons(self, kwargs: dict[str, Any]) -> bool:
-        """Configure buttons and action defaults."""
+        """Apply button updates and refresh default/cancel values unless passed explicitly."""
         needs_regeometry = False
         if "buttons" in kwargs:
             self._raw_buttons = kwargs.pop("buttons")
@@ -599,7 +558,10 @@ class CTkPopup(ctk.CTkToplevel):
         return needs_regeometry
 
     def _configure_preset(self, kwargs: dict[str, Any]) -> bool:
-        """Apply preset configuration defaults for options not explicitly passed."""
+        """Fill in preset defaults for options not passed explicitly.
+
+        Passing ``preset=None`` clears the active preset without changing existing widgets.
+        """
         if "preset" not in kwargs:
             return False
 
@@ -642,11 +604,14 @@ class CTkPopup(ctk.CTkToplevel):
 
     @override
     def configure(self, require_redraw: bool = False, **kwargs: Any) -> None:
-        """Update popup configuration options and refresh child widgets.
+        """Update popup options dynamically and resize in place if the layout changes.
 
-        Args:
-            require_redraw: Passed to superclass configure if needed.
-            **kwargs: Configuration options to update ('text', 'title', 'icon', etc.).
+        Explicit options override ``preset``, and passing ``preset=None`` clears
+        the preset without changing existing widgets. See ``docs/popup.md`` for
+        supported options.
+
+        Raises:
+            ValueError: If ``preset`` is unknown or a button uses an unknown role.
         """
         needs_regeometry = False
 
@@ -675,19 +640,19 @@ class CTkPopup(ctk.CTkToplevel):
             self._center_and_reveal(reposition=False)
 
     def _on_button_click(self, value: Any) -> None:
-        """Handle user clicking a button widget."""
         self._finish(value)
 
     def _on_default(self) -> None:
-        """Handle <Return> key: triggers designated default action."""
         self._finish(self._default_value)
 
     def _on_cancel(self) -> None:
-        """Handle <Escape> or window 'X' button: triggers safe cancel/dismiss action."""
         self._finish(self._cancel_value)
 
     def _finish(self, chosen_value: Any) -> None:
-        """Save the chosen return value, release modal grab, and destroy dialog."""
+        """Store the chosen result, close the dialog, and run ``on_close`` if set.
+
+        Safe to call more than once; extra calls do nothing.
+        """
         if self._finished:
             return
         self._finished = True
@@ -703,7 +668,10 @@ class CTkPopup(ctk.CTkToplevel):
             self.on_close(self._result)
 
     def wait(self) -> Any:
-        """Synchronously wait for the user to make a choice and return the value."""
+        """Block until the user closes the dialog and return the chosen value.
+
+        Returns the stored result right away if the dialog is already closed.
+        """
         if not self._finished and self.winfo_exists():
             with suppress(tk.TclError):
                 self.grab_set()
@@ -711,5 +679,4 @@ class CTkPopup(ctk.CTkToplevel):
         return self._result
 
     def _print_debug_telemetry(self, event: Any = None) -> None:
-        """Print window size, scaling, and baseline dimensions to terminal when F12 is pressed."""
         print_window_telemetry(self)

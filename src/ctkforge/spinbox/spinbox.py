@@ -1,8 +1,4 @@
-"""Spinbox widget for CustomTkinter.
-
-Author: Rafalus
-Repository: https://github.com/RafalusWorks/ctkforge
-"""
+"""Integer spinbox widget for CustomTkinter."""
 
 from collections.abc import Callable
 from typing import Any, Final, override
@@ -52,6 +48,15 @@ class CTkSpinbox(ctk.CTkFrame):
         on_change: Callable[[int], None] | None = None,
         **kwargs: Any,
     ) -> None:
+        """Create an integer spinbox with stacked up and down buttons.
+
+        See ``docs/spinbox.md`` for all parameters, clamping rules, and defaults.
+        ``on_change`` is not called for the initial value.
+
+        Raises:
+            ValueError: If ``min_value > max_value``, or if ``state`` or
+                ``text_alignment`` is invalid.
+        """
         self._validate_bounds(min_value, max_value)
         validated_state = self._validate_state(state)
         validated_alignment = self._validate_alignment(text_alignment)
@@ -81,7 +86,6 @@ class CTkSpinbox(ctk.CTkFrame):
         self.on_change = on_change
         self._value = max(self._min_value, min(self._max_value, int(value)))
 
-        # Typography and colors
         self._font = font if font is not None else ctk.CTkFont(size=DEFAULT_FONT_SIZE)
         self._text_color = theme["CTkEntry"]["text_color"] if text_color is None else text_color
         self._button_color = theme["CTkButton"]["fg_color"] if button_color is None else button_color
@@ -95,7 +99,6 @@ class CTkSpinbox(ctk.CTkFrame):
         self.grid_columnconfigure(1, weight=0)
         self.grid_rowconfigure((0, 1), weight=1)
 
-        # Center numeric entry field
         self._entry = ctk.CTkEntry(
             self,
             width=1,
@@ -108,7 +111,6 @@ class CTkSpinbox(ctk.CTkFrame):
         self._entry.grid(row=0, column=0, rowspan=2, sticky="nsew", padx=(6, 2), pady=2)
         self._entry.insert(0, str(self._value))
 
-        # Event bindings for text and arrow keys
         self._entry.bind("<FocusOut>", lambda _: self._on_entry_changed())
         self._entry.bind("<Return>", lambda _: self._on_entry_changed())
         self._entry.bind("<Up>", lambda _: (self._increment(), "break")[1])
@@ -116,7 +118,6 @@ class CTkSpinbox(ctk.CTkFrame):
         self.bind("<MouseWheel>", self._on_mousewheel)
         self._entry.bind("<MouseWheel>", self._on_mousewheel)
 
-        # Micro-buttons setup
         btn_w, btn_h, btn_font = self._calculate_button_geometry(height)
 
         self._up_button = ctk.CTkButton(
@@ -177,27 +178,24 @@ class CTkSpinbox(ctk.CTkFrame):
         self._entry.focus_set()
 
     def _calculate_button_geometry(self, height: int) -> tuple[int, int, ctk.CTkFont]:
-        """Calculate the width, height, and font size for the up and down arrow buttons."""
+        """Return clamped width, height, and bold font for the arrow buttons."""
         btn_h = max(8, int((height - 6) / 2))
         btn_w = max(18, min(24, int(height * 0.75)))
         f_size = max(6, min(9, int(height / 4)))
         return btn_w, btn_h, ctk.CTkFont(size=f_size, weight="bold")
 
     def _update_button_proportions(self, height: int) -> None:
-        """Resize the arrow buttons to fit neatly when the widget height changes."""
         btn_w, btn_h, btn_font = self._calculate_button_geometry(height)
         self._up_button.configure(width=btn_w, height=btn_h, font=btn_font)
         self._down_button.configure(width=btn_w, height=btn_h, font=btn_font)
 
     @staticmethod
     def _validate_bounds(min_value: int, max_value: int) -> None:
-        """Raise ValueError when min_value exceeds max_value."""
         if int(min_value) > int(max_value):
             raise ValueError(f"min_value ({min_value}) must be <= max_value ({max_value})")
 
     @staticmethod
     def _validate_state(state: str) -> str:
-        """Validate spinbox interaction state ('normal' or 'disabled')."""
         normalized = str(state).lower()
         if normalized not in _VALID_STATES:
             raise ValueError(f"Invalid state {state!r}; expected 'normal' or 'disabled'")
@@ -205,33 +203,29 @@ class CTkSpinbox(ctk.CTkFrame):
 
     @staticmethod
     def _validate_alignment(alignment: str) -> str:
-        """Validate entry text alignment ('left', 'center', or 'right')."""
         normalized = str(alignment).lower()
         if normalized not in _VALID_ALIGNMENTS:
             raise ValueError(f"Invalid text_alignment {alignment!r}; expected 'left', 'center', or 'right'")
         return normalized
 
     def _apply_state(self, new_state: str) -> None:
-        """Enable or disable the text box and arrow buttons."""
         self._state = self._validate_state(new_state)
         self._entry.configure(state=self._state)
         self._up_button.configure(state=self._state)
         self._down_button.configure(state=self._state)
 
     def _increment(self) -> None:
-        """Increase the value by one step."""
         if self._state == "disabled":
             return
         self.set(self._value + self._step)
 
     def _decrement(self) -> None:
-        """Decrease the value by one step."""
         if self._state == "disabled":
             return
         self.set(self._value - self._step)
 
     def _on_entry_changed(self) -> None:
-        """Read typed text, check if it is a valid number, and update the value."""
+        """Commit typed integer text, or reset the field to the last valid value on bad input."""
         if self._state == "disabled":
             return
         raw_text = self._entry.get().strip()
@@ -242,7 +236,6 @@ class CTkSpinbox(ctk.CTkFrame):
             self.set(self._value)
 
     def _on_mousewheel(self, event: Any) -> None:
-        """Increase or decrease the number when turning the mouse wheel."""
         if self._state == "disabled":
             return
         if event.delta > 0:
@@ -257,7 +250,8 @@ class CTkSpinbox(ctk.CTkFrame):
     def set(self, value: int, notify: bool = True) -> None:
         """Set the integer value, clamped to [min_value, max_value].
 
-        Fires on_change only when notify is True and the clamped value actually changes.
+        Still updates the display when disabled. Fires ``on_change`` only when
+        ``notify`` is True and the clamped value actually changes.
         """
         old_value = self._value
         self._value = max(self._min_value, min(self._max_value, int(value)))
@@ -273,7 +267,7 @@ class CTkSpinbox(ctk.CTkFrame):
 
     @override
     def cget(self, attribute_name: str) -> Any:
-        """Read a configuration option from the spinbox."""
+        """Read a spinbox option value, forwarding unknown names to ``CTkFrame.cget()``."""
         match attribute_name:
             case "value":
                 return self._value
@@ -302,7 +296,16 @@ class CTkSpinbox(ctk.CTkFrame):
 
     @override
     def configure(self, require_redraw: bool = False, **kwargs: Any) -> None:
-        """Update spinbox settings and refresh child widgets."""
+        """Update spinbox options dynamically and refresh child widgets.
+
+        Changing ``min_value`` or ``max_value`` without ``value`` re-clamps the
+        current value (and fires ``on_change`` if it changes). See
+        ``docs/spinbox.md`` for all options and clamping rules.
+
+        Raises:
+            ValueError: If ``min_value > max_value``, or if ``state`` or
+                ``text_alignment`` is invalid.
+        """
         if "min_value" in kwargs or "max_value" in kwargs:
             new_min = int(kwargs.pop("min_value")) if "min_value" in kwargs else self._min_value
             new_max = int(kwargs.pop("max_value")) if "max_value" in kwargs else self._max_value

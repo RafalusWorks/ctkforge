@@ -1,7 +1,4 @@
-"""Button normalization and styling helpers for CTkPopup.
-
-Internal helper module. Not part of the public API.
-"""
+"""Internal button normalization and styling helpers for CTkPopup."""
 
 from collections.abc import Callable
 from typing import Any
@@ -17,22 +14,14 @@ def normalize_buttons(
     raw_buttons: Any,
     role_colors: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Convert various button input styles into a standardized list of button dicts.
+    """Turn shorthand button inputs into a standard list of button dicts.
 
-    Supported input formats:
-      - Full dictionary:
-          [{"text": "Delete", "value": "del", "role": "destructive"}]
-      - Tuples:
-          [("Save", True)]                     -> 1 button: role="primary"
-          [("Yes", True), ("No", False)]       -> 2 buttons: first="primary", second="cancel"
-          [("Delete", False, "destructive")]   -> explicit role
-      - Plain strings:
-          ["OK"]                               -> 1 button: role="primary"
-          ["Yes", "No"]                        -> 2 buttons: first="primary", second="cancel"
-          ["Save", "Skip", "Cancel"]           -> 3+ buttons: first="primary", last="cancel", middle="normal"
+    Each returned dict has ``text``, ``value``, and ``role`` keys (plus any
+    per-button color overrides). Empty input falls back to a single OK button.
+    See ``docs/popup.md`` for supported input formats and auto-role rules.
 
-    Returns:
-        List of dicts, each guaranteed to have 'text', 'value', and 'role' keys.
+    Raises:
+        ValueError: If a button specifies a role not in ``role_colors`` (or ``ROLE_COLORS``).
     """
     valid_roles = role_colors if role_colors is not None else ROLE_COLORS
 
@@ -56,7 +45,7 @@ def normalize_buttons(
     if not raw_buttons:
         return [{"text": "OK", "value": "ok", "role": "primary"}]
 
-    # If developer accidentally passed a single string or dict instead of a list
+    # Wrap a single button item in a list so callers do not have to
     if isinstance(raw_buttons, (str, dict, tuple)):
         raw_buttons = [raw_buttons]
 
@@ -64,21 +53,18 @@ def normalize_buttons(
     total = len(raw_buttons)
 
     for index, item in enumerate(raw_buttons):
-        # 1. Full dictionary format
         if isinstance(item, dict):
             btn_text = str(item.get("text", "OK"))
             value = item.get("value", btn_text)
             role = _validate_role(str(item.get("role", "normal")))
             spec: dict[str, Any] = {"text": btn_text, "value": value, "role": role}
 
-            # Standard CustomTkinter color overrides per button
             for color_key in ("fg_color", "hover_color", "text_color"):
                 if color_key in item:
                     spec[color_key] = item[color_key]
 
             normalized.append(spec)
 
-        # 2. Tuple format
         elif isinstance(item, tuple):
             if len(item) == 1:
                 btn_text = str(item[0])
@@ -94,14 +80,12 @@ def normalize_buttons(
                 role = _validate_role(str(item[2]))
             normalized.append({"text": btn_text, "value": value, "role": role})
 
-        # 3. Plain string format
         elif isinstance(item, str):
             btn_text = item
             value = item
             role = _default_role(index, total)
             normalized.append({"text": btn_text, "value": value, "role": role})
 
-        # Fallback for unrecognized types
         else:
             btn_text = str(item)
             normalized.append({"text": btn_text, "value": item, "role": "normal"})
@@ -115,16 +99,11 @@ def create_button(
     on_click: Callable[[Any], None],
     role_colors: dict[str, dict[str, Any]] | None = None,
 ) -> ctk.CTkButton:
-    """Create a styled CTkButton based on its semantic role.
+    """Create a styled CTkButton from a normalized button dict.
 
-    Args:
-        master: The parent container widget.
-        spec: Button definition dictionary containing 'text', 'value', and 'role'.
-        on_click: Callback function invoked with button's semantic value when clicked.
-        role_colors: Optional role-to-color mapping overriding default ROLE_COLORS.
-
-    Returns:
-        Configured ctk.CTkButton instance.
+    Unknown roles fall back to ``"normal"`` styling. Per-button color keys in
+    ``spec`` override the role palette, while ``None`` lets CustomTkinter use
+    the active theme.
     """
     colors_map = role_colors or ROLE_COLORS
     role = spec.get("role", "normal")

@@ -39,7 +39,10 @@ class GalleryKeyboardRouter:
         self._redraw = redraw
 
     def bind_to(self, canvas: tk.Canvas) -> None:
-        """Attach supported keyboard shortcuts to canvas."""
+        """Attach supported keyboard shortcuts to canvas.
+
+        Each bound handler returns 'break' to stop Tk default key handling.
+        """
         canvas.bind("<Left>", lambda e: self._move_by(-1, e))
         canvas.bind("<Right>", lambda e: self._move_by(1, e))
         canvas.bind("<Up>", lambda e: self._move_by(-self._get_metrics().cols, e))
@@ -63,14 +66,12 @@ class GalleryKeyboardRouter:
         return "break"
 
     def _on_home(self, event: Any) -> str:
-        """Jump focus to the first card."""
         if self._get_item_count() == 0:
             return "break"
         self._apply_navigation(0, event)
         return "break"
 
     def _on_end(self, event: Any) -> str:
-        """Jump focus to the last card."""
         total_items = self._get_item_count()
         if total_items == 0:
             return "break"
@@ -78,7 +79,6 @@ class GalleryKeyboardRouter:
         return "break"
 
     def _apply_navigation(self, target_index: int, event: Any) -> None:
-        """Update selection, scroll target card into view, notify callback, and redraw."""
         is_shift = bool(event.state & TK_SHIFT_MASK) and self._selection_manager.mode == "multiple"
         self._selection_manager.apply_click(target_index, is_ctrl=False, is_shift=is_shift)
         self._scroll_to(target_index)
@@ -86,11 +86,9 @@ class GalleryKeyboardRouter:
         self._redraw()
 
     def _on_select_all(self, _event: Any) -> str:
-        """Select every card when multiple selection mode is active."""
         self._select_all()
         return "break"
 
     def _on_escape(self, _event: Any) -> str:
-        """Clear the active selection and focus outline."""
         self._clear_selection()
         return "break"

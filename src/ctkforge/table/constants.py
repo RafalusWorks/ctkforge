@@ -19,7 +19,6 @@ from ctkforge.thumbnail_cache import DEFAULT_IMAGE_CACHE_SIZE
 TK_SHIFT_MASK: Final[int] = 0x0001
 TK_CONTROL_MASK: Final[int] = 0x0004
 
-# Engine dimension & threshold defaults
 MIN_COLUMN_WIDTH: Final[int] = 50
 MIN_ROW_HEIGHT: Final[int] = 16
 MIN_HEADER_HEIGHT: Final[int] = 20
@@ -34,26 +33,23 @@ DEFAULT_ROW_HEIGHT: Final[int] = 28
 DEFAULT_HEADER_HEIGHT: Final[int] = 32
 DEFAULT_FONT_SIZE: Final[int] = 13
 
-# Mousewheel & scrolling step ratios
 MOUSEWHEEL_STEP_ROWS: Final[int] = 3
+# One standard mouse wheel notch reported by Tkinter on Windows
 MOUSEWHEEL_BASE_DELTA: Final[int] = 120
 HORIZONTAL_SCROLL_STEP_PX: Final[int] = 80
 
-# Auto-fit & text truncation thresholds
 AUTOFIT_SAMPLE_ROWS: Final[int] = 200
 AUTOFIT_PADDING_PX: Final[int] = 28
 AUTOFIT_FALLBACK_WIDTH: Final[int] = 40
 
-# Focus indicator ring style & editor frame
 FOCUS_RING_DASH: Final[tuple[int, int]] = (2, 2)
 EDITOR_BORDER_WIDTH: Final[int] = 2
 
-# Canvas card arc angles
+# Tkinter create_arc angles (degrees counter-clockwise from 3 o'clock) for rounded top header corners
 HEADER_ARC_START_LEFT: Final[int] = 90
 HEADER_ARC_START_RIGHT: Final[int] = 0
 HEADER_ARC_EXTENT: Final[int] = 90
 
-# Image column layout default
 DEFAULT_IMAGE_COLUMN_WIDTH: Final[int] = 120
 
 __all__ = [

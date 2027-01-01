@@ -30,7 +30,11 @@ class GalleryLayout:
         base_gap: int,
         item_count: int,
     ) -> GridMetrics:
-        """Calculate grid layout with a fixed left margin and equally stretched gaps/right margin."""
+        """Calculate grid layout with a fixed left margin and equally stretched gaps/right margin.
+
+        Clamps card_w and card_h to >= 1, base_gap to >= 0, and cols to >= 1.
+        Returns rows=0 and total_height=0 when item_count <= 0.
+        """
         safe_w = max(1, card_w)
         safe_h = max(1, card_h)
         safe_gap = max(0, base_gap)
@@ -107,7 +111,11 @@ class GalleryLayout:
         canvas_h: int,
         overscan_rows: int,
     ) -> tuple[int, int, int, int]:
-        """Return (start_row, end_row, visible_start_row, visible_end_row) half-open ranges."""
+        """Return (start_row, end_row, visible_start_row, visible_end_row) half-open ranges.
+
+        The first pair includes overscan_rows; the second pair covers only visible rows.
+        Returns (0, 0, 0, 0) when metrics.rows == 0 or canvas_h <= 0.
+        """
         if metrics.rows == 0 or canvas_h <= 0:
             return (0, 0, 0, 0)
 

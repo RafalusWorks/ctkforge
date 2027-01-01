@@ -34,23 +34,9 @@ class KeyboardRouter:
         notify_selection_changed: Callable[[], None],
         redraw: Callable[[], None],
     ) -> None:
-        """Wire the router to the table through shared collaborators and plain callbacks.
+        """Wire keyboard shortcuts to the table's shared collaborators and action callbacks.
 
-        Args:
-            data_model: Source of the current row count.
-            selection_manager: Tracks the focused cell and applies keyboard selections.
-            layout_mgr: Tells which columns are visible, so focus skips hidden ones.
-            get_page_row_count: Returns how many whole rows fit on screen, at least one.
-            is_editing: Returns whether a cell editor is open.
-            is_copyable: Returns whether Ctrl+C is allowed to copy.
-            scroll_to: Scrolls so the given row and column are visible.
-            start_editing: Opens the cell editor at the given row and column.
-            cancel_edit: Closes the cell editor and discards its text.
-            select_all: Selects every row or cell.
-            clear_selection: Clears the selection and the focus ring.
-            copy_selection: Copies the selection to the clipboard.
-            notify_selection_changed: Calls the user's selection callback.
-            redraw: Repaints the table.
+        Uses ``layout_mgr`` so arrow-key focus skips hidden columns.
         """
         self._data_store = data_store
         self._selection_manager = selection_manager
@@ -72,7 +58,7 @@ class KeyboardRouter:
         self._data_store = data_store
 
     def bind_to(self, canvas: tk.Canvas) -> None:
-        """Attach every keyboard shortcut the table supports to the given canvas."""
+        """Attach all supported table keyboard shortcuts to ``canvas`` (including Command-A/C on macOS)."""
         canvas.bind("<Up>", lambda e: self._navigate_focus(-1, 0, e))
         canvas.bind("<Down>", lambda e: self._navigate_focus(1, 0, e))
         canvas.bind("<Left>", lambda e: self._navigate_focus(0, -1, e))
@@ -91,7 +77,7 @@ class KeyboardRouter:
         canvas.bind("<Escape>", self._on_escape_key)
 
     def _navigate_focus(self, delta_row: int, delta_col: int, event: Any) -> str:
-        """Move keyboard focus by row and column offsets and slide the view if needed."""
+        """Move focus by (delta_row, delta_col) skipping hidden columns, scroll into view (horizontally only in cell mode), and return 'break'."""
         if self._data_store.visible_count == 0:
             return "break"
 
@@ -122,7 +108,6 @@ class KeyboardRouter:
         return "break"
 
     def _on_enter_key(self, _event: Any) -> str:
-        """Start editing the focused cell when Enter is pressed, if its column allows editing."""
         focused_r = self._selection_manager.focused_row
         focused_c = self._selection_manager.focused_col
         if focused_r is not None and focused_c is not None:
@@ -130,22 +115,18 @@ class KeyboardRouter:
         return "break"
 
     def _on_page_up(self, event: Any) -> str:
-        """Jump focus up by one full screen page of rows."""
         return self._navigate_focus(-self._get_page_row_count(), 0, event)
 
     def _on_page_down(self, event: Any) -> str:
-        """Jump focus down by one full screen page of rows."""
         return self._navigate_focus(self._get_page_row_count(), 0, event)
 
     def _on_home(self, event: Any) -> str:
-        """Jump focus straight to the first row."""
         if self._data_store.visible_count == 0:
             return "break"
         cur_row = self._selection_manager.focused_row or 0
         return self._navigate_focus(-cur_row, 0, event)
 
     def _on_end(self, event: Any) -> str:
-        """Jump focus straight to the last row."""
         if self._data_store.visible_count == 0:
             return "break"
         cur_row = self._selection_manager.focused_row or 0
@@ -153,12 +134,11 @@ class KeyboardRouter:
         return self._navigate_focus(last_row - cur_row, 0, event)
 
     def _on_select_all(self, _event: Any) -> str:
-        """Select every row or cell when Ctrl+A is pressed."""
         self._select_all()
         return "break"
 
     def _on_space(self, _event: Any) -> str:
-        """Toggle selection on the focused item when the Space bar is pressed."""
+        """Toggle the focused item using Ctrl-click semantics in single or multiple mode and return 'break'."""
         focused_r = self._selection_manager.focused_row
         if focused_r is not None and self._selection_manager.mode in ("single", "multiple"):
             focused_c = self._selection_manager.focused_col or 0
@@ -175,6 +155,5 @@ class KeyboardRouter:
             self._clear_selection()
 
     def _on_copy_shortcut(self, _event: Any = None) -> None:
-        """Copy selected items to the clipboard when Ctrl+C is pressed."""
         if self._is_copyable():
             self._copy_selection()

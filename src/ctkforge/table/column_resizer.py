@@ -1,8 +1,4 @@
-"""Detects column divider hover, manages mouse drag resizing, and calculates auto-fit widths.
-
-Tracks divider boundaries, calculates new column widths during mouse drag operations,
-and measures text to find the best column width automatically.
-"""
+"""Detects column divider hover, tracks drag resizing, and calculates auto-fit widths."""
 
 from collections.abc import Callable
 
@@ -38,10 +34,10 @@ class ColumnResizer:
         col_offsets: list[int],
         tolerance: float,
     ) -> int | None:
-        """Find which column divider line is within tolerance of the given X coordinate.
+        """Find the column divider within tolerance of logical_x and update hover_divider_col.
 
         Returns:
-            The matched divider index (1 to N), or None if no divider is close enough.
+            The matched divider index (1 to N; index 0 is never draggable), or None.
         """
         matched_divider: int | None = None
         for c in range(1, len(col_offsets)):
@@ -57,31 +53,14 @@ class ColumnResizer:
         self._hover_divider_col = None
 
     def start_resize(self, col: int, mouse_x: int, current_col_width: int) -> int:
-        """Initialize a drag-resize operation for a column.
-
-        Args:
-            col: The logical index of the column to resize.
-            mouse_x: The starting mouse X coordinate.
-            current_col_width: The current width of the column being resized.
-
-        Returns:
-            The index of the column being resized.
-        """
+        """Start a drag-resize session for ``col`` from ``mouse_x`` and return ``col``."""
         self._resizing_col = col
         self._resize_start_x = mouse_x
         self._resize_start_w = current_col_width
         return self._resizing_col
 
     def calculate_drag_width(self, mouse_x: int, min_width: int) -> int:
-        """Calculate the new column width based on mouse movement during drag.
-
-        Args:
-            mouse_x: Current mouse X coordinate.
-            min_width: Minimum allowable column width constraint.
-
-        Returns:
-            The clamped new column width in pixels.
-        """
+        """Return the dragged column width clamped to at least ``min_width`` (returns ``min_width`` if not resizing)."""
         if self._resizing_col is None:
             return min_width
 
@@ -101,19 +80,7 @@ class ColumnResizer:
         padding: int,
         fallback_width: int,
     ) -> int:
-        """Calculate the ideal column width to fit header text and sample cell values.
-
-        Args:
-            header_text: Optional title text of the column.
-            sample_values: String representations of sample cell values.
-            header_measure: Function measuring pixel width with the header font.
-            body_measure: Function measuring pixel width with the body font.
-            padding: Total horizontal padding to add around cell text.
-            fallback_width: Default base width if text is shorter.
-
-        Returns:
-            The calculated pixel width needed to show the content comfortably.
-        """
+        """Return the widest measured header or non-empty sample cell (at least ``fallback_width``) plus ``padding``."""
         max_text_w = fallback_width
         if header_text:
             max_text_w = max(max_text_w, header_measure(header_text))

@@ -67,7 +67,11 @@ class GalleryScrollController:
         self._scroll_y = max(0.0, min(self._scroll_y, self._get_max_scroll_y()))
 
     def scroll_to(self, index: int) -> None:
-        """Scroll just enough so the card at index is fully visible, then redraw."""
+        """Scroll just enough so the card at index is fully visible, then redraw.
+
+        Does nothing when the gallery is empty or the canvas height is <= 1.
+        Clamps out-of-range index values into [0, item_count - 1].
+        """
         item_count = self._get_item_count()
         canvas_h = self._canvas.winfo_height()
         if item_count == 0 or canvas_h <= 1:
@@ -101,7 +105,11 @@ class GalleryScrollController:
         self._last_redraw_time = time.monotonic()
 
     def schedule_redraw(self, *, is_resize: bool = False) -> None:
-        """Coalesce rapid scroll or resize bursts into at most one redraw every ~16 ms."""
+        """Coalesce rapid scroll or resize bursts into at most one redraw every ~16 ms.
+
+        Runs immediately when >= 16 ms have passed since the last redraw.
+        Passing is_resize=True upgrades an already queued scroll redraw to on_viewport_resized.
+        """
         if is_resize:
             self._pending_resize = True
 
@@ -116,7 +124,6 @@ class GalleryScrollController:
                 self._redraw_after_id = self._canvas.after(delay_ms, self._execute_scheduled_redraw)
 
     def _execute_scheduled_redraw(self) -> None:
-        """Run the queued redraw or resize handler and reset pacing state."""
         self._redraw_after_id = None
         is_resize = self._pending_resize
         self._pending_resize = False
@@ -127,7 +134,10 @@ class GalleryScrollController:
             self._redraw()
 
     def on_scrollbar_command(self, action: str, *args: Any) -> None:
-        """Move the view when the vertical scrollbar is dragged or clicked."""
+        """Move the view when the vertical scrollbar is dragged or clicked.
+
+        Does nothing when metrics.total_height <= 0 or for unrecognized Tk actions/args.
+        """
         metrics = self._get_metrics()
         if metrics.total_height <= 0:
             return
@@ -143,12 +153,10 @@ class GalleryScrollController:
             self._scroll_by(step_count * step_px)
 
     def _on_canvas_configure(self, _event: Any) -> None:
-        """Clamp scroll offset and redraw after the canvas changes size."""
         self.clamp_vertical()
         self.schedule_redraw(is_resize=True)
 
     def _on_mousewheel(self, event: Any) -> None:
-        """Scroll smoothly up or down in response to mouse wheel movement."""
         if self._get_item_count() == 0:
             return
         metrics = self._get_metrics()
@@ -157,11 +165,9 @@ class GalleryScrollController:
         self._scroll_by(delta)
 
     def _get_max_scroll_y(self) -> float:
-        """Return the furthest pixel distance the gallery can scroll vertically."""
         metrics = self._get_metrics()
         return max(0.0, float(metrics.total_height - self._canvas.winfo_height()))
 
     def _scroll_by(self, delta_pixels: float) -> None:
-        """Shift the vertical scroll offset by delta_pixels, clamped to bounds."""
         self._scroll_y = max(0.0, min(self._get_max_scroll_y(), self._scroll_y + delta_pixels))
         self.schedule_redraw()

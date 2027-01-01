@@ -39,7 +39,11 @@ class GalleryStyleResolver:
         get_frame_color: Callable[[], Any],
         apply_font_scaling: Callable[[Any], Any],
     ) -> None:
-        """Store initial style options and build the first resolved colors and font."""
+        """Store initial style options and build the first resolved colors and font.
+
+        Raises:
+            ValueError: If label_alignment is not 'left', 'center', or 'right'.
+        """
         self._default_border_color = default_border_color
         self._get_frame_color = get_frame_color
         self._apply_font_scaling = apply_font_scaling
@@ -55,11 +59,23 @@ class GalleryStyleResolver:
         self.update_fonts()
 
     def get_option(self, name: str) -> Any:
-        """Return the current raw value for a style option."""
+        """Return the current raw value for a style option.
+
+        Raises:
+            KeyError: If name is not a known style option.
+        """
         return self._options[name]
 
     def configure_options(self, options: Mapping[str, Any]) -> bool:
-        """Apply new style options and return True if the label font changed."""
+        """Apply new style options and return True if the label font changed.
+
+        Setting an option to None resets it to its theme default, except
+        card_hover_color where None turns hover highlighting off.
+        Validates label_alignment before mutating any stored options.
+
+        Raises:
+            ValueError: If label_alignment is not 'left', 'center', or 'right'.
+        """
         if "label_alignment" in options:
             self._validate_label_alignment(options["label_alignment"])
 
@@ -81,7 +97,10 @@ class GalleryStyleResolver:
 
     @property
     def colors(self) -> dict[str, str]:
-        """Return ready-to-draw hex colors keyed by role."""
+        """Return ready-to-draw hex colors keyed by role.
+
+        Includes 'card_hover' only when card_hover_color is set.
+        """
         return self._colors
 
     @property
@@ -104,7 +123,10 @@ class GalleryStyleResolver:
 
     @staticmethod
     def resolve_color(color: Any) -> str:
-        """Convert a single color or light/dark pair into a plain hex string for Tk."""
+        """Convert a single color or light/dark pair into a plain hex string for Tk.
+
+        Returns an empty string when color is None.
+        """
         if color is None:
             return ""
         if isinstance(color, (tuple, list)):
@@ -112,7 +134,10 @@ class GalleryStyleResolver:
         return str(color)
 
     def get_canvas_background(self) -> str:
-        """Return the hex color the gallery canvas should use for its background."""
+        """Return the hex color the gallery canvas should use for its background.
+
+        Falls back to the theme CTkFrame fg_color when the frame color is empty or 'transparent'.
+        """
         canvas_bg = self.resolve_color(self._get_frame_color())
         if not canvas_bg or canvas_bg == "transparent":
             canvas_bg = self.resolve_color(ctk.ThemeManager.theme["CTkFrame"]["fg_color"])
@@ -169,7 +194,6 @@ class GalleryStyleResolver:
 
     @staticmethod
     def _validate_label_alignment(value: Any) -> None:
-        """Ensure label_alignment is one of 'left', 'center', or 'right'."""
         if not isinstance(value, str) or value.lower() not in _VALID_ALIGNMENTS:
             raise ValueError(f"Invalid label_alignment value {value!r}; expected 'left', 'center', or 'right'")
 

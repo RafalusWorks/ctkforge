@@ -16,6 +16,7 @@ All notable changes to `ctkforge` are documented here.
 - `CTkTable`: Bound `<Command-c>` and `<Command-a>` on macOS (`darwin`) alongside `<Control-c>` and `<Control-a>`.
 
 ### Changed
+- **Breaking (internal):** Renamed `CTkTable.get_displayed_header()` to `CTkTable._get_displayed_header()` to match its internal-only status (no legacy alias).
 - **Breaking:** `CTkTable` moved from per-cell `(row, col)` checkboxes to **1 checkbox per row** drawn in the upper-left corner of the first visible image column (no legacy aliases): `on_image_check(row_id, col, checked)` → `on_image_check(row_id, checked)`, `get_checked_cells()` → `get_checked_rows()`, `is_cell_checked(row, col)` → `is_row_checked(row)`, `set_cell_checked(row, col, ...)` → `set_row_checked(row, ...)`, and `clear_checked_cells(...)` → `clear_checked_rows(visible_only=False, ...)`.
 - **Breaking:** `CTkTable.get_display_row(row_id)` and `CTkGallery.get_item_index(item_id)` now return `None` (or `list[int | None]`) when a record is hidden by an active filter instead of raising `IndexError`; `insert_row()` and `insert_item()` return `int | None` (`None` when hidden immediately); `CTkTable.get_sort_state()` widens to `tuple[int | Callable[[Any], Any] | None, bool]`.
 - **Breaking (internal):** Removed `src/ctkforge/table/data_model.py` (`TableDataModel`) and `src/ctkforge/gallery/data_model.py` (`GalleryDataModel`) in favor of the internal shared engine (`src/ctkforge/data_store.py`).

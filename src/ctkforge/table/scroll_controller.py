@@ -41,20 +41,10 @@ class ScrollController:
         redraw: Callable[[], None],
         on_viewport_resized: Callable[[], None],
     ) -> None:
-        """Wire the controller to the table through shared collaborators and plain callbacks.
+        """Track scroll offsets and wire scrollbars, wheel scrolling, and resize throttling to the table.
 
-        Args:
-            widget: The table widget, used only to read the DPI scaling factor.
-            table_canvas: The body canvas whose size sets how far the table can scroll.
-            header_canvas: The header canvas, which also reacts to the mouse wheel.
-            v_scrollbar: The vertical scrollbar, which is connected to this controller.
-            h_scrollbar: The horizontal scrollbar, which is connected to this controller.
-            data_model: Source of the current row count.
-            layout_mgr: Provides column geometry for the total content width.
-            get_row_height: Returns the on-screen row height in pixels.
-            commit_edit: Saves any open cell editor before the view moves.
-            redraw: Repaints the table after the view moves.
-            on_viewport_resized: Called after the body canvas is resized and the scroll position is clamped.
+        ``widget`` is used only to read DPI scaling. Both ``table_canvas`` and
+        ``header_canvas`` receive mouse-wheel and ``<Configure>`` bindings.
         """
         self._widget = widget
         self._table_canvas = table_canvas
@@ -125,7 +115,11 @@ class ScrollController:
         self._scroll_x = min(self._scroll_x, self._get_max_scroll_x())
 
     def scroll_to(self, row: int | None = None, col: int | None = None) -> None:
-        """Scroll just far enough that the given row and column are fully visible, then repaint."""
+        """Scroll just far enough to reveal ``row`` and ``col``, then repaint.
+
+        No-op before the canvas is laid out (width or height <= 1). Out-of-range
+        rows are clamped to the visible range; hidden or unknown columns are ignored.
+        """
         canvas_width = self._table_canvas.winfo_width()
         canvas_height = self._table_canvas.winfo_height()
         if canvas_width <= 1 or canvas_height <= 1:
@@ -171,7 +165,11 @@ class ScrollController:
         self._last_redraw_time = time.monotonic()
 
     def schedule_redraw(self, *, is_resize: bool = False) -> None:
-        """Coalesce rapid scroll or resize bursts into at most one redraw every ~16 ms."""
+        """Coalesce rapid scroll or resize bursts into at most one redraw every ~16 ms.
+
+        Once ``is_resize=True`` is requested, the pending timer stays marked as a
+        resize until it runs so intervening scroll events cannot downgrade it.
+        """
         if is_resize:
             self._pending_resize = True
 
@@ -186,7 +184,6 @@ class ScrollController:
                 self._redraw_after_id = self._table_canvas.after(delay_ms, self._execute_scheduled_redraw)
 
     def _execute_scheduled_redraw(self) -> None:
-        """Run the queued redraw or resize handler and reset pacing state."""
         self._redraw_after_id = None
         is_resize = self._pending_resize
         self._pending_resize = False
@@ -201,7 +198,7 @@ class ScrollController:
     # -------------------------------------------------------------------------
 
     def on_v_scrollbar_command(self, action: str, *args: Any) -> None:
-        """Move the view when the vertical scrollbar is dragged or clicked."""
+        """Commit any open edit and scroll vertically in response to Tk scrollbar commands (no-op when no rows are visible)."""
         if self._data_store.visible_count == 0:
             return
         self._commit_edit()
@@ -219,7 +216,7 @@ class ScrollController:
             self._scroll_y_by(step_count * (row_height * MOUSEWHEEL_STEP_ROWS if unit == "units" else page_height))
 
     def on_h_scrollbar_command(self, action: str, *args: Any) -> None:
-        """Move the view when the horizontal scrollbar is dragged or clicked."""
+        """Commit any open edit and scroll horizontally in response to Tk scrollbar commands."""
         self._commit_edit()
         total_width = self._get_total_content_width()
 
@@ -239,19 +236,16 @@ class ScrollController:
     # -------------------------------------------------------------------------
 
     def _on_canvas_configure(self, _event: Any) -> None:
-        """Keep the view inside the table whenever the window size changes."""
         self.clamp_to_bounds()
         self.schedule_redraw(is_resize=True)
 
     def _on_mousewheel_v(self, event: Any) -> None:
-        """Scroll up or down when the mouse wheel turns."""
         if self._data_store.visible_count == 0:
             return
         delta = -int((event.delta / MOUSEWHEEL_BASE_DELTA) * self._get_row_height() * MOUSEWHEEL_STEP_ROWS)
         self._scroll_y_by(delta)
 
     def _on_mousewheel_h(self, event: Any) -> None:
-        """Scroll left or right when the mouse wheel turns with Shift held."""
         delta = -int((event.delta / MOUSEWHEEL_BASE_DELTA) * scale(self._widget, HORIZONTAL_SCROLL_STEP_PX))
         self._scroll_x_by(delta)
 
@@ -260,27 +254,24 @@ class ScrollController:
     # -------------------------------------------------------------------------
 
     def _get_total_content_width(self) -> int:
-        """Return the combined pixel width of all visible columns."""
         _, col_offsets = self._layout_mgr.calculate_geometry(self._table_canvas.winfo_width())
         return col_offsets[-1]
 
     def _get_max_scroll_y(self) -> float:
-        """Calculate the furthest distance in pixels the table can scroll down."""
         total_height = self._data_store.visible_count * self._get_row_height()
         return max(0.0, float(total_height - self._table_canvas.winfo_height()))
 
     def _get_max_scroll_x(self) -> float:
-        """Calculate the furthest distance in pixels the table can scroll to the right."""
         return max(0.0, float(self._get_total_content_width() - self._table_canvas.winfo_width()))
 
     def _scroll_y_by(self, delta_pixels: float) -> None:
-        """Shift the view up or down by a number of pixels, stopping at the table edges."""
+        """Commit any open edit, shift vertical scroll within bounds, and schedule a throttled redraw."""
         self._commit_edit()
         self._scroll_y = max(0.0, min(self._get_max_scroll_y(), self._scroll_y + delta_pixels))
         self.schedule_redraw()
 
     def _scroll_x_by(self, delta_pixels: float) -> None:
-        """Shift the view left or right by a number of pixels, stopping at the table edges."""
+        """Commit any open edit, shift horizontal scroll within bounds, and schedule a throttled redraw."""
         self._commit_edit()
         self._scroll_x = max(0.0, min(self._get_max_scroll_x(), self._scroll_x + delta_pixels))
         self.schedule_redraw()

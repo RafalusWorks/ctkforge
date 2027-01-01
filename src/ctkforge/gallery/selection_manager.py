@@ -10,7 +10,11 @@ class GallerySelectionManager:
     """Manages active gallery card selection and keyboard focus state."""
 
     def __init__(self, mode: Literal["single", "multiple", "none"] = "single") -> None:
-        """Initialize empty selection state with the given selection mode."""
+        """Initialize empty selection state with the given selection mode.
+
+        Raises:
+            ValueError: If mode is not 'single', 'multiple', or 'none'.
+        """
         self._selected_items: set[int] = set()
         self._focused_item: int | None = None
         self._anchor_item: int | None = None
@@ -23,7 +27,14 @@ class GallerySelectionManager:
         return self._mode
 
     def set_mode(self, mode: Literal["single", "multiple", "none"]) -> None:
-        """Change selection mode and trim or clear existing selections if needed."""
+        """Change selection mode and trim or clear existing selections if needed.
+
+        'none' clears selection, focus, and range anchor. 'single' keeps only the
+        lowest selected index when multiple items were selected.
+
+        Raises:
+            ValueError: If mode is not 'single', 'multiple', or 'none'.
+        """
         if mode not in ("single", "multiple", "none"):
             raise ValueError(f"Invalid selection_mode '{mode}'; expected 'single', 'multiple', or 'none'")
         self._mode = mode
@@ -61,7 +72,12 @@ class GallerySelectionManager:
         is_ctrl: bool = False,
         is_shift: bool = False,
     ) -> None:
-        """Update selection and focus after clicking or navigating to index."""
+        """Update selection and focus after clicking or navigating to index.
+
+        Does nothing in 'none' mode. In 'single' mode, modifier flags are ignored.
+        In 'multiple' mode, is_ctrl takes priority over is_shift when both are True;
+        is_shift without a prior anchor selects only index.
+        """
         if self._mode == "none":
             return
 
@@ -90,7 +106,14 @@ class GallerySelectionManager:
                 self._selected_items = set(range(start_idx, end_idx + 1))
 
     def select_item(self, index: int, total_items: int) -> None:
-        """Select the item at index according to the active selection mode."""
+        """Select the item at index according to the active selection mode.
+
+        Validates index even in 'none' mode, then does nothing in 'none' mode.
+        In 'single' and 'multiple' modes, also moves focused_item and range anchor to index.
+
+        Raises:
+            IndexError: If index is outside [0, total_items).
+        """
         if not (0 <= index < total_items):
             raise IndexError(f"Item index {index} out of range [0, {total_items})")
         if self._mode == "none":
@@ -103,11 +126,14 @@ class GallerySelectionManager:
         self._anchor_item = index
 
     def deselect_item(self, index: int) -> None:
-        """Remove index from the active selection."""
+        """Remove index from the active selection.
+
+        Does nothing if index is not selected. Leaves focus and range anchor unchanged.
+        """
         self._selected_items.discard(index)
 
     def select_all(self, total_items: int) -> None:
-        """Select every item when multiple selection mode is active."""
+        """Select every item in 'multiple' mode; does nothing in other modes."""
         if self._mode != "multiple":
             return
         self._selected_items = set(range(total_items))
@@ -121,7 +147,12 @@ class GallerySelectionManager:
     ) -> bool:
         """Remap selected items, focus, and anchor by permanent item ID.
 
-        Returns True when the visible selection indexes changed.
+        Args:
+            snap_removed_focus: When True and new_view_ids is non-empty, clamps a
+                removed focus or anchor to the nearest surviving index instead of None.
+
+        Returns:
+            True when the visible selection indexes changed.
         """
         new_id_to_pos = {rid: idx for idx, rid in enumerate(new_view_ids)}
 
@@ -164,7 +195,11 @@ class GallerySelectionManager:
             self._anchor_item += 1
 
     def adjust_indexes_after_delete(self, deleted_targets: set[int], new_total: int) -> None:
-        """Shift selected, focused, and anchor positions up after deleting items."""
+        """Shift selected, focused, and anchor positions up after deleting items.
+
+        When the focused or anchor item is deleted, clamps it to
+        min(old_index, new_total - 1), or sets it to None when new_total == 0.
+        """
         self._selected_items.difference_update(deleted_targets)
 
         new_index_map: dict[int, int] = {}

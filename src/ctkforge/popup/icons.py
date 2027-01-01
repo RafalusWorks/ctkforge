@@ -1,7 +1,4 @@
-"""Icon resolution, loading, and high-DPI scaling for CTkPopup.
-
-Internal helper module. Not part of the public API.
-"""
+"""Internal icon loading and fallback helpers for CTkPopup."""
 
 import sys
 from pathlib import Path
@@ -23,8 +20,11 @@ def load_image_as_ctk(
 ) -> ctk.CTkImage:
     """Open an image file with Pillow and wrap it into a DPI-aware CTkImage.
 
-    Pillow handles the master file (e.g., 256x256), while CustomTkinter downscales
-    it using Lanczos filtering to the logical display size (e.g., 48x48).
+    Copies the image before closing the file so Pillow releases the handle,
+    and leaves downscaling to CustomTkinter for sharp rendering at any DPI.
+
+    Raises:
+        OSError: If the image file cannot be opened or decoded.
     """
     with Image.open(image_path) as img:
         pil_img = img.copy()
@@ -35,14 +35,9 @@ def load_stock_icon(
     icon_name: str,
     display_size: tuple[int, int] = ICON_DISPLAY_SIZE,
 ) -> ctk.CTkImage | None:
-    """Load a bundled stock icon from the popup/icons/ package directory.
+    """Load a bundled stock icon from ``popup/icons/``, or return None if missing.
 
-    Args:
-        icon_name: Base name (e.g. 'warning' or 'warning.png').
-        display_size: Target logical dimensions on screen.
-
-    Returns:
-        Configured ctk.CTkImage, or None if not found.
+    Accepts names with or without the ``.png`` extension (for example, ``"warning"``).
     """
     filename = icon_name if icon_name.endswith(".png") else f"{icon_name}.png"
 
@@ -63,21 +58,11 @@ def resolve_icon(
     preset_name: str | None = None,
     display_size: tuple[int, int] = ICON_DISPLAY_SIZE,
 ) -> ctk.CTkImage | None:
-    """Resolve an icon input through the fallback priority chain.
+    """Resolve an icon input to a CTkImage, or return None if no icon applies.
 
-    Priority Chain:
-      1. Pre-configured ctk.CTkImage -> use as-is.
-      2. Preset keyword or bundled stock icon filename.
-      3. Unified resource locator via resource_path (CWD, PyInstaller _MEIPASS, sys.argv[0]).
-      4. Fallback: Log warning and fall back to stock preset icon.
-
-    Args:
-        icon_input: Image object, file path, stock preset name, or None.
-        preset_name: Optional active preset name (e.g., 'warning', 'error') for fallback.
-        display_size: Target logical display size.
-
-    Returns:
-        ctk.CTkImage if resolved, or None if no icon can be shown.
+    Checks existing ``CTkImage`` objects, preset names in ``PRESETS``, and file
+    paths (including ``resource_path``). If a custom icon cannot be loaded, prints
+    a warning to ``sys.stderr`` and falls back to the active preset's stock icon.
     """
     if icon_input is None:
         if preset_name and preset_name in PRESETS:
@@ -85,18 +70,15 @@ def resolve_icon(
             return load_stock_icon(stock_name, display_size)
         return None
 
-    # Already a ctk.CTkImage
     if isinstance(icon_input, ctk.CTkImage):
         return icon_input
 
-    # Known stock preset keyword ("warning", "info", "error", "question", "success")
     if isinstance(icon_input, str) and icon_input in PRESETS:
         stock_name = PRESETS[icon_input].get("icon", icon_input)
         stock_img = load_stock_icon(stock_name, display_size)
         if stock_img is not None:
             return stock_img
 
-    # Custom image file path (valid file on disk, CWD, _MEIPASS, or sys.argv[0])
     if isinstance(icon_input, (str, Path)):
         path_candidate = Path(icon_input)
         resolved_file = path_candidate if path_candidate.is_file() else resource_path(str(icon_input))
@@ -109,7 +91,6 @@ def resolve_icon(
                     file=sys.stderr,
                 )
 
-    # Fall back to preset stock icon if custom icon cannot be resolved
     print(
         f"[CTkPopup Warning]: Custom icon '{icon_input}' could not be resolved. Falling back to preset stock icon.",
         file=sys.stderr,

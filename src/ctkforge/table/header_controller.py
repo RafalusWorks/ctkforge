@@ -38,24 +38,12 @@ class HeaderController:
         on_drag_redraw: Callable[[], None] | None = None,
         on_resize_end: Callable[[], None] | None = None,
     ) -> None:
-        """Wire the controller to the table through shared collaborators and plain callbacks.
+        """Wire header interactions to the table's shared collaborators and callbacks.
 
-        Args:
-            widget: The table widget, used only to read the DPI scaling factor.
-            header_canvas: The canvas the header is drawn on. Its mouse cursor is changed here.
-            data_model: Source of the current sort column and direction.
-            layout_mgr: Provides column geometry and applies resized or auto-fitted widths.
-            header_sortable: Initial rules for which headers sort on click (a bool or a scoped dict).
-            normalize_scoped_dict: Splits a scoped dict into its default and per-column values.
-            is_header_visible: Returns whether the header bar is currently shown.
-            has_hover_color: Returns whether a header hover highlight color is set.
-            get_canvas_width: Returns the current body canvas width in pixels.
-            get_scroll_x: Returns how far the table is scrolled sideways, in pixels.
-            sort_by: Sorts the table by a column, ascending or descending.
-            clear_sort: Restores the original row order.
-            redraw_header: Repaints only the header.
-            redraw: Repaints the whole table.
-            is_image_column: Checks whether a column holds thumbnails and ignores width resizing.
+        ``widget`` is used only to read DPI scaling. This controller updates the
+        mouse cursor on ``header_canvas``. Dividers belonging to columns where
+        ``is_image_column`` is True are locked from dragging and double-click
+        auto-fit. ``on_drag_redraw`` falls back to ``redraw`` when omitted.
         """
         self._widget = widget
         self._header_canvas = header_canvas
@@ -152,7 +140,10 @@ class HeaderController:
     # -------------------------------------------------------------------------
 
     def on_motion(self, event: Any) -> None:
-        """Update the cursor and hover highlight to match the pointer position."""
+        """Update cursor and hover highlight for the pointer position (no-op when headers are hidden).
+
+        Unlocked column dividers take priority over column hover highlights.
+        """
         if not self._is_header_visible():
             return
 
@@ -185,7 +176,7 @@ class HeaderController:
         self._set_hovered_col(None)
 
     def on_click(self, event: Any) -> None:
-        """Start dragging a column divider, or sort the column whose header was clicked."""
+        """Start resizing if hovering an unlocked divider; otherwise cycle sort on a sortable header (no-op if not sortable)."""
         visible_cols = self._layout_mgr.get_visible_columns()
         col_widths, col_offsets = self._layout_mgr.calculate_geometry(self._get_canvas_width())
 
@@ -201,7 +192,7 @@ class HeaderController:
                 self._toggle_sort(clicked_col)
 
     def on_drag(self, event: Any) -> None:
-        """Resize the column being dragged to follow the mouse."""
+        """Resize the actively dragged column to follow the pointer, clamped to MIN_COLUMN_WIDTH (no-op when not resizing)."""
         resizing_col = self._column_resizer.resizing_col
         if resizing_col is None:
             return
@@ -212,7 +203,7 @@ class HeaderController:
         self._on_drag_redraw()
 
     def on_release(self, event: Any = None) -> None:
-        """Finish any column resize and refresh the hover state under the pointer."""
+        """End any active column resize, refresh hover state (or reset cursor if ``event`` has no ``x``), and call ``on_resize_end`` if a drag ended."""
         was_resizing = self._column_resizer.is_resizing
         if was_resizing:
             self._column_resizer.end_resize()
@@ -224,7 +215,10 @@ class HeaderController:
             self._on_resize_end()
 
     def on_double_click(self, event: Any = None) -> None:
-        """Fit a column to its content when its divider is double-clicked, or sort when the header body is."""
+        """Auto-fit a column when its unlocked divider is double-clicked, or forward header-body clicks to ``on_click``.
+
+        Uses a wider hit tolerance than hover and silently ignores locked image-column dividers.
+        """
         visible_cols = self._layout_mgr.get_visible_columns()
         _, col_offsets = self._layout_mgr.calculate_geometry(self._get_canvas_width())
         divider_tol = scale(self._widget, max(DIVIDER_HOVER_TOLERANCE * 2, 8))

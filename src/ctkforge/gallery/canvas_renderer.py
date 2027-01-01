@@ -67,7 +67,14 @@ class GalleryRenderer:
         visible_end_row: int | None = None,
         placeholder_bg_hex: str = "",
     ) -> None:
-        """Render every card in rows [start_row, end_row) onto canvas."""
+        """Render every card in rows [start_row, end_row) onto canvas.
+
+        Always clears the canvas and calls thumbnail_cache.begin_frame()/end_frame(),
+        even when empty. Selected state overrides hover styling. Blank-image records
+        draw only the card box and focus ring (skipping controls, thumbnail, and label).
+        visible_start_row and visible_end_row default to start_row and end_row for
+        thumbnail cache priority. An empty placeholder_bg_hex disables placeholders.
+        """
         canvas.delete("all")
         thumbnail_cache.begin_frame()
         try:
@@ -233,7 +240,10 @@ class GalleryRenderer:
         total_content_height: int,
         canvas_height: int,
     ) -> None:
-        """Update vertical scrollbar slider position."""
+        """Update vertical scrollbar slider position.
+
+        Sets the full span (0.0, 1.0) when content fits or total_content_height <= 0.
+        """
         if total_content_height <= canvas_height or total_content_height <= 0:
             v_scrollbar.set(0.0, 1.0)
         else:

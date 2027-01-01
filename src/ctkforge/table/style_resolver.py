@@ -49,15 +49,10 @@ class StyleResolver:
         get_frame_color: Callable[[], Any],
         apply_font_scaling: Callable[[Any], Any],
     ) -> None:
-        """Store the initial style settings and build the first set of colors and fonts.
+        """Store initial style settings and build the first set of ready-to-draw colors and fonts.
 
-        Args:
-            options: Initial values for every name in STYLE_OPTIONS. A None value means "use the theme default".
-            divider_color: Color of the lines between columns.
-            get_headers: Returns the current header titles, or None when there are none.
-            get_total_cols: Returns how many logical columns the table has.
-            get_frame_color: Returns the table frame's own background color.
-            apply_font_scaling: Scales a font for the current screen DPI.
+        Reads every key in ``STYLE_OPTIONS`` from ``options``; ``None`` values fall
+        back to the active CustomTkinter theme default where one exists.
         """
         self._divider_color = divider_color
         self._get_headers = get_headers
@@ -89,7 +84,11 @@ class StyleResolver:
     # -------------------------------------------------------------------------
 
     def get_option(self, name: str) -> Any:
-        """Return the current value of a style setting, such as 'font' or 'row_color'."""
+        """Return the current value of a style setting, such as 'font' or 'row_color'.
+
+        Raises:
+            KeyError: If ``name`` is not in ``STYLE_OPTIONS``.
+        """
         return self._options[name]
 
     def configure_options(self, options: Mapping[str, Any]) -> None:
@@ -131,7 +130,12 @@ class StyleResolver:
     # -------------------------------------------------------------------------
 
     def resolve_col_index(self, key: int | str) -> int | None:
-        """Turn an index or a header title into a logical column index, or None when it matches nothing."""
+        """Turn a column index or header title into a logical column index, or None if unmatched.
+
+        ``"default"`` (case-insensitive) always returns None. Numeric strings (for
+        example ``"2"``) parse as integer indexes before checking header titles, and
+        integer inputs are returned as-is without bounds checking.
+        """
         if isinstance(key, int):
             return key
         if str(key).lower() == "default":
@@ -148,7 +152,7 @@ class StyleResolver:
         self,
         mapping: dict[int | str, T] | None,
     ) -> tuple[T | None, dict[int, T]]:
-        """Split a per-column settings dict into its 'default' value and a {column_index: value} dict."""
+        """Split a per-column settings dict into ``(default_val, {col_index: value})``, returning ``(None, {})`` for non-dicts and ignoring unrecognized keys."""
         if not isinstance(mapping, dict):
             return None, {}
 
@@ -186,7 +190,7 @@ class StyleResolver:
         return self._header_text_colors
 
     def resolve_color(self, color: Any) -> str:
-        """Turn a theme color (single color or light/dark pair) into a plain hex string for the Tk canvas."""
+        """Resolve a single color, light/dark pair, or scoped dict ('default' entry) into a Tk color string, or '' for None."""
         if color is None:
             return ""
         if isinstance(color, dict):
@@ -196,7 +200,7 @@ class StyleResolver:
         return str(color)
 
     def get_canvas_background(self) -> str:
-        """Return the hex color the canvases should use as their background."""
+        """Return the hex background color for the table canvases, falling back to the theme CTkFrame color when transparent or empty."""
         canvas_bg = self.resolve_color(self._get_frame_color())
         if not canvas_bg or canvas_bg == "transparent":
             canvas_bg = self.resolve_color(ctk.ThemeManager.theme["CTkFrame"]["fg_color"])
@@ -323,7 +327,6 @@ class StyleResolver:
         body_fallback = self.body_font_obj
 
         def lookup(col: int) -> tuple[Callable[[str], int], Callable[[str], int]]:
-            """Return (header_measure, body_measure) for a column, using its own fonts when it has them."""
             header_font = self._header_font_objs.get(col, header_fallback)
             body_font = self._column_font_objs.get(col, body_fallback)
             return header_font.measure, body_font.measure
@@ -335,7 +338,6 @@ class StyleResolver:
         raw_fonts: dict[int, Any],
         base_font: tuple[str, int] | ctk.CTkFont,
     ) -> tuple[dict[int, Any], dict[int, tkfont.Font]]:
-        """Resolve each column's font and return its scaled version plus a font object for measuring text."""
         scaled_fonts: dict[int, Any] = {}
         font_objs: dict[int, tkfont.Font] = {}
         for col, raw_font in raw_fonts.items():
@@ -384,11 +386,11 @@ class StyleResolver:
     # -------------------------------------------------------------------------
 
     def get_column_alignments(self) -> dict[int, str]:
-        """Return the text alignment ('left', 'center', 'right') of each column that has one, by column index."""
+        """Return valid text alignments ('left', 'center', 'right') by column index, ignoring unrecognized values."""
         return self._get_alignments("cell_alignment")
 
     def get_header_alignments(self) -> dict[int, str]:
-        """Return the header text alignment of each column that has one, by column index."""
+        """Return valid header text alignments ('left', 'center', 'right') by column index, ignoring unrecognized values."""
         return self._get_alignments("header_alignment")
 
     def _get_alignments(self, option: str) -> dict[int, str]:
@@ -417,7 +419,6 @@ class StyleResolver:
     # -------------------------------------------------------------------------
 
     def _get_scoped_values(self, option: str) -> dict[int, Any]:
-        """Return the per-column entries of a setting that may be a per-column dict, by column index."""
         value = self._options[option]
         if isinstance(value, dict):
             _, resolved = self.normalize_scoped_dict(value)
@@ -425,7 +426,7 @@ class StyleResolver:
         return {}
 
     def _get_default_value(self, option: str) -> Any:
-        """Return the setting's value for columns without their own entry (the dict's 'default' if it is one)."""
+        """Return a setting's default value, falling back to the theme CTkLabel text_color if a dict omits 'default'."""
         value = self._options[option]
         if isinstance(value, dict):
             return value.get("default", ctk.ThemeManager.theme["CTkLabel"]["text_color"])

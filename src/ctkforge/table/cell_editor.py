@@ -39,7 +39,7 @@ class CellEditor:
 
     @property
     def editing_cell(self) -> tuple[int, int] | None:
-        """Return (display_row, col_index) of the cell currently being edited."""
+        """Return (display_row, col_index) of the cell being edited, or None when inactive."""
         return self._editing_cell
 
     def start_editing(
@@ -55,13 +55,16 @@ class CellEditor:
         border_color: str,
         justify: Literal["left", "center", "right"] = "left",
     ) -> None:
-        """Spawn a floating CTkEntry precisely positioned over the target cell."""
+        """Open a floating CTkEntry over the target cell with its initial text selected.
+
+        Commits any already-open editor first. Binds Return and FocusOut to commit,
+        and Escape to cancel.
+        """
         if self._entry is not None:
             self._on_commit()
 
         self._editing_cell = (display_row, col_index)
 
-        # Match text alignment to the target column setting
         self._entry = ctk.CTkEntry(
             self._canvas,
             width=width,
@@ -93,7 +96,7 @@ class CellEditor:
             self._entry.focus_set()
 
     def get_text(self) -> str:
-        """Read current text from the active editor entry."""
+        """Return the editor's current text, or '' if no editor is active or it was destroyed."""
         if self._entry is None:
             return ""
         try:
@@ -102,7 +105,7 @@ class CellEditor:
             return ""
 
     def destroy_editor(self) -> None:
-        """Unbind events and cleanly destroy floating CTkEntry without leaking Tk callbacks."""
+        """Unbind editor events, clear active state immediately, and destroy the CTkEntry on idle."""
         entry = self._entry
         self._entry = None
         self._editing_cell = None
@@ -121,6 +124,5 @@ class CellEditor:
 
     @staticmethod
     def _safe_destroy_widget(widget: Any) -> None:
-        """Destroy a widget safely, ignoring teardown errors if already destroyed."""
         with suppress(tk.TclError, AttributeError, RuntimeError):
             widget.destroy()

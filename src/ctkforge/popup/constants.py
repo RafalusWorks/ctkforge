@@ -1,7 +1,6 @@
-"""Configuration constants, presets, and role color palettes for CTkPopup.
+"""Layout defaults, dialog presets, and button role colors for CTkPopup.
 
-All presets and role colors are defined at the module/class level so developers
-can customize themes and localization in one central place.
+Shared presets and colors live here so apps can customize them in one place.
 """
 
 from typing import Any
@@ -33,9 +32,8 @@ POPUP_BORDER_COLOR: tuple[str, str] = ("gray80", "gray25")
 POPUP_BORDER_WIDTH: int = 1
 # fmt: on
 
-# Color definitions for the 4 essential button roles.
-# Each role contains light and dark mode hex tuples: (light_color, dark_color).
-# "primary" uses None so it automatically inherits CustomTkinter's active accent color.
+# Each color entry is a (light_mode, dark_mode) pair.
+# "primary" uses None so CustomTkinter fills in the active theme's accent color automatically.
 ROLE_COLORS: dict[str, dict[str, Any]] = {
     "primary": {
         "fg_color": None,
@@ -59,13 +57,8 @@ ROLE_COLORS: dict[str, dict[str, Any]] = {
     },
 }
 
-# The 5 standard preset configurations for dialogs.
-# Exposes only title, icon, buttons, and keyboard action defaults.
-# Button layout follows Windows Standard (Microsoft Guidelines):
-# Primary action comes first (left), and Cancel is on the far right:
-#   [ OK ]       [ Cancel ]
-#   [ Yes ]      [ No ]
-# (Windows users read left-to-right and expect the affirmative action first).
+# Buttons follow Windows dialog order: primary action on the left, cancel on the right.
+# See docs/popup.md for full preset details.
 PRESETS: dict[str, dict[str, Any]] = {
     "info": {
         "title": "Information",

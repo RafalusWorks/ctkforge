@@ -18,7 +18,11 @@ class SelectionManager:
         target: Literal["row", "cell"] = "row",
         mode: Literal["single", "multiple", "none"] = "single",
     ) -> None:
-        """Initialize selection state, target mode, and focus tracking."""
+        """Initialize selection state, target mode, and focus tracking.
+
+        Raises:
+            ValueError: If ``target`` or ``mode`` is invalid.
+        """
         self._selected_rows: set[int] = set()
         self._selected_cells: set[tuple[int, int]] = set()
 
@@ -36,7 +40,11 @@ class SelectionManager:
         return self._target
 
     def set_target(self, target: Literal["row", "cell"]) -> None:
-        """Set whether selections highlight entire rows or individual cells ('row' or 'cell')."""
+        """Switch between 'row' and 'cell' selection targets, clearing the current selection and focus.
+
+        Raises:
+            ValueError: If ``target`` is not 'row' or 'cell'.
+        """
         if target not in ("row", "cell"):
             raise ValueError(f"Invalid selection_target '{target}'; expected 'row' or 'cell'")
         self._target: Literal["row", "cell"] = target
@@ -48,7 +56,14 @@ class SelectionManager:
         return self._mode
 
     def set_mode(self, mode: Literal["single", "multiple", "none"]) -> None:
-        """Set selection behavior mode ('single', 'multiple', or 'none')."""
+        """Switch selection mode between 'single', 'multiple', and 'none'.
+
+        Clears selection when set to 'none', and trims multi-row selections down to
+        one row when switching to 'single'.
+
+        Raises:
+            ValueError: If ``mode`` is not 'single', 'multiple', or 'none'.
+        """
         if mode not in ("single", "multiple", "none"):
             raise ValueError(f"Invalid selection_mode '{mode}'; expected 'single', 'multiple', or 'none'")
         self._mode: Literal["single", "multiple", "none"] = mode
@@ -119,7 +134,11 @@ class SelectionManager:
         is_ctrl: bool = False,
         is_shift: bool = False,
     ) -> None:
-        """Update selections and keyboard focus when a cell or row is clicked."""
+        """Update selection and focus for a click (no-op when mode is 'none').
+
+        In 'multiple' mode, ``is_ctrl`` toggles the clicked item and ``is_shift``
+        selects a range or cell box from the anchor.
+        """
         if self._mode == "none":
             return
 
@@ -132,7 +151,6 @@ class SelectionManager:
             self._apply_cell_click(row, col, is_ctrl=is_ctrl, is_shift=is_shift)
 
     def _apply_row_click(self, row: int, is_ctrl: bool, is_shift: bool) -> None:
-        """Handle row selection changes for normal clicks, Ctrl toggles, or Shift ranges."""
         if self._mode == "single" or not (is_ctrl or is_shift):
             self._selected_rows = {row}
             self._anchor_row = row
@@ -151,7 +169,6 @@ class SelectionManager:
                 self._selected_rows = set(range(start_row, end_row + 1))
 
     def _apply_cell_click(self, row: int, col: int, is_ctrl: bool, is_shift: bool) -> None:
-        """Handle cell selection changes for normal clicks, Ctrl toggles, or Shift bounding boxes."""
         cell = (row, col)
         if self._mode == "single" or not (is_ctrl or is_shift):
             self._selected_cells = {cell}
@@ -187,7 +204,12 @@ class SelectionManager:
         total_cols: int,
         is_shift: bool = False,
     ) -> tuple[int, int]:
-        """Move keyboard focus by row/column offset and update selection if Shift is held."""
+        """Move keyboard focus by (delta_row, delta_col), clamped to bounds, and return the new (row, col).
+
+        Returns ``(0, 0)`` without changing selection when ``total_rows`` or
+        ``total_cols`` is 0. Starts at ``(0, 0)`` when nothing is focused, and
+        ignores ``is_shift`` unless mode is 'multiple'.
+        """
         if total_rows == 0 or total_cols == 0:
             return 0, 0
 
@@ -204,7 +226,7 @@ class SelectionManager:
         return new_r, new_c
 
     def select_all(self, total_rows: int, visible_cols: Sequence[int]) -> None:
-        """Select all rows or all visible cells if multiple selection is permitted."""
+        """Select all rows or all visible cells (no-op unless mode is 'multiple')."""
         if self._mode != "multiple":
             return
 
@@ -218,7 +240,11 @@ class SelectionManager:
             self._selected_cells = all_cells
 
     def select_row(self, row_index: int, total_rows: int) -> bool:
-        """Select a single row by its visual row index. Returns False when ignored by target or mode."""
+        """Select a single row by display index; returns False without changing state outside 'row' target or when mode is 'none'.
+
+        Raises:
+            IndexError: If ``row_index`` is outside ``[0, total_rows)``.
+        """
         if not (0 <= row_index < total_rows):
             raise IndexError(f"Row index {row_index} out of range [0, {total_rows})")
 
@@ -239,7 +265,11 @@ class SelectionManager:
         return True
 
     def select_cell(self, row_index: int, col_index: int, total_rows: int, total_cols: int) -> bool:
-        """Select a single cell by its row and column coordinates. Returns False when ignored by target or mode."""
+        """Select a single cell by display coordinates; returns False without changing state outside 'cell' target or when mode is 'none'.
+
+        Raises:
+            IndexError: If ``row_index`` or ``col_index`` is out of range.
+        """
         if not (0 <= row_index < total_rows):
             raise IndexError(f"Row index {row_index} out of range [0, {total_rows})")
         if not (0 <= col_index < total_cols):
@@ -275,7 +305,7 @@ class SelectionManager:
             self._anchor_row += 1
 
     def adjust_indexes_after_delete(self, deleted_display_targets: set[int], new_total_rows: int) -> None:
-        """Shift selected row and cell positions up after rows are deleted."""
+        """Shift selected row and cell positions up after rows are deleted, clamping deleted focus/anchor to the last remaining row (or None if empty)."""
         self._selected_rows.difference_update(deleted_display_targets)
 
         # Build clean index mapping in a single pass instead of looping set rebuilds
@@ -317,7 +347,11 @@ class SelectionManager:
     ) -> bool:
         """Remap selected rows, cells, focus, and anchor by permanent row ID.
 
-        Returns True when the visible selection indexes changed.
+        When ``snap_removed_focus`` is True, a removed focus or anchor clamps to the
+        last visible row instead of being cleared to None.
+
+        Returns:
+            True if the visible selection indexes changed.
         """
         new_id_to_pos = {rid: idx for idx, rid in enumerate(new_view_ids)}
 
@@ -363,7 +397,12 @@ class SelectionManager:
         visible_cols: Sequence[int],
         format_cell: Callable[[int, Any], str] | None = None,
     ) -> str:
-        """Format visible selected rows or cells as tab-separated text for the clipboard."""
+        """Format visible selected rows or cells as tab-separated text for the clipboard.
+
+        Returns '' when ``visible_cols`` is empty or nothing is selected or focused.
+        Falls back to the single focused cell when no rows or cells are selected,
+        and excludes hidden columns from cell selections.
+        """
         if not visible_cols:
             return ""
 

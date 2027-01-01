@@ -1,8 +1,6 @@
-"""Renders table headers, visible cell rows, selection highlights, and focus outlines onto Tkinter canvases.
+"""Draws table headers, body rows, selection highlights, thumbnails, and focus rings onto Tkinter canvases.
 
-Paints column headers, alternating row backgrounds, cell text, grid dividers,
-and focus rings. Trims overflowing text neatly with an ellipsis when columns
-are too narrow.
+Also trims overflowing cell text with an ellipsis and keeps both scrollbars in sync.
 """
 
 import tkinter as tk
@@ -42,7 +40,7 @@ from ctkforge.thumbnail_cache import (
 
 
 class TableRenderer:
-    """Handles double-canvas rasterization for pinned headers, body viewport, and scrollbars."""
+    """Draws the pinned header and scrollable body canvases and updates scrollbar thumbs."""
 
     def render_header(
         self,
@@ -72,7 +70,12 @@ class TableRenderer:
         visible_cols: list[int] | None = None,
         header_font_obj: tkfont.Font | None = None,
     ) -> None:
-        """Render the pinned table header bar with column dividers and sort glyphs."""
+        """Draw the pinned header bar with column dividers, hover fill, and sort arrows.
+
+        Clears the canvas first and returns early if no columns are visible.
+        ``hovered_col`` is a visible column position; ``sort_col`` and the per-column
+        alignment, color, and font mappings use logical column indexes.
+        """
         canvas.delete("all")
         if len(col_widths) == 0:
             return
@@ -123,7 +126,6 @@ class TableRenderer:
         else:
             canvas.create_rectangle(0, 0, content_right, header_height, fill=bg_hex, outline="")
 
-        # Draw hover background behind the active column if hovered
         total_cols = len(col_widths)
         if hovered_col is not None and header_hover_color_hex and 0 <= hovered_col < total_cols:
             h_left = col_offsets[hovered_col] - scroll_x
@@ -169,10 +171,8 @@ class TableRenderer:
             else:
                 canvas.create_rectangle(h_left, 0, h_right, header_height, fill=header_hover_color_hex, outline="")
 
-        # Bottom border line
         canvas.create_line(0, header_height - 1, content_right, header_height - 1, fill=divider_color_hex)
 
-        # Columns
         for v_col in range(start_col, end_col):
             x_left = col_offsets[v_col] - scroll_x
             x_right = col_offsets[v_col + 1] - scroll_x
@@ -184,7 +184,6 @@ class TableRenderer:
 
             c = visible_cols[v_col] if visible_cols is not None else v_col
 
-            # Determine column-specific header font and color
             col_h_font = header_fonts[c] if (header_fonts and c in header_fonts) else header_font
             col_h_font_obj = (
                 header_font_objs[c] if (header_font_objs and c in header_font_objs) else resolved_header_font_obj
@@ -200,7 +199,6 @@ class TableRenderer:
 
             disp_title = truncate_text(header_title, max_w, col_h_font_obj)
 
-            # Determine text placement and anchor based on header alignment
             h_align = header_alignments.get(c, "left") if header_alignments else "left"
             if h_align == "center":
                 anchor = "center"
@@ -271,7 +269,17 @@ class TableRenderer:
         get_cell_text_colors: Callable[[int], dict[int, Any] | None] | None = None,
         checkbox_col: int | None = None,
     ) -> None:
-        """Render rows and cells within the visible viewport."""
+        """Draw rows and cells in the requested slice of the body viewport.
+
+        Clears the canvas on entry and wraps drawing in ``thumbnail_cache.begin_frame()``
+        and ``end_frame()`` when a cache is provided. Text color priority from highest
+        to lowest is: selected text color, per-cell color, per-column color, then
+        default text color.
+
+        When ``defer_thumbnail_loads`` is True, cached thumbnails still draw but no
+        new background loads are queued. Only ``checkbox_col`` draws a row checkbox
+        when ``show_image_checkboxes`` is enabled.
+        """
         canvas.delete("all")
         if thumbnail_cache is not None:
             thumbnail_cache.begin_frame()
@@ -294,9 +302,7 @@ class TableRenderer:
 
                 row_bg = selected_bg_hex if is_row_selected else (row_even_bg if r % 2 == 0 else row_odd_bg)
 
-                # Row background
                 canvas.create_rectangle(0, y_top, canvas_width, y_bottom, fill=row_bg, outline="")
-                # Horizontal divider line
                 canvas.create_line(0, y_bottom, canvas_width, y_bottom, fill=divider_color_hex)
 
                 row_data = data_store.get_record_raw(r)
@@ -337,7 +343,6 @@ class TableRenderer:
                     else:
                         current_text_color = text_color_hex
 
-                    # Resolve column font and font measurement object
                     cell_font = col_fonts[c] if (col_fonts and c in col_fonts) else body_font
                     cell_font_obj = col_font_objs[c] if (col_font_objs and c in col_font_objs) else resolved_body_font_obj
 
@@ -388,7 +393,6 @@ class TableRenderer:
                     display_str = format_cell(c, raw_val) if format_cell is not None else str(raw_val)
                     display_val = truncate_text(display_str, max_text_w, cell_font_obj)
 
-                    # Position text according to column alignment
                     align = column_alignments.get(c, "left") if column_alignments else "left"
                     if align == "center":
                         anchor = "center"
@@ -409,7 +413,6 @@ class TableRenderer:
                         font=cell_font,
                     )
 
-                # Focus indicator ring
                 if is_row_target and selection_manager.focused_row == r:
                     canvas.create_rectangle(
                         1,
@@ -461,7 +464,7 @@ class TableRenderer:
         enqueue: bool = True,
         placeholder_bg_hex: str = "",
     ) -> None:
-        """Draw a thumbnail below an optional checkbox/action strip with a label underneath."""
+        """Draw an image cell (optional top control strip, thumbnail, bottom label); no-op if the path is blank."""
         path, _ = parse_image_cell(raw_val)
         if path is None:
             return
@@ -573,7 +576,7 @@ class TableRenderer:
         canvas_width: int,
         canvas_height: int,
     ) -> None:
-        """Update vertical and horizontal scrollbar slider positions."""
+        """Update vertical and horizontal scrollbar thumbs, resetting either axis to (0.0, 1.0) when content fits."""
         if total_content_height <= canvas_height or total_content_height <= 0:
             v_scrollbar.set(0.0, 1.0)
         else:

@@ -1,7 +1,7 @@
-"""High-performance virtualized table widget for CustomTkinter.
+"""Virtualized data table widget for CustomTkinter.
 
-Author: Rafalus
-Repository: https://github.com/RafalusWorks/ctkforge
+Provides CTkTable with pinned headers, scrolling, sorting, filtering,
+selection, in-place cell editing, and image-column support.
 """
 
 import tkinter as tk
@@ -86,7 +86,7 @@ _RESIZE_SETTLE_DELAY_MS: Final[int] = 100
 
 
 class CTkTable(ctk.CTkFrame):
-    """A fast, modern data table widget for CustomTkinter with sorting, selection, and cell editing."""
+    """Scrollable data table widget for CustomTkinter with sorting, filtering, selection, cell editing, and image columns."""
 
     def __init__(
         self,
@@ -153,12 +153,20 @@ class CTkTable(ctk.CTkFrame):
         on_cell_double_click: Callable[[int, int], None] | None = None,
         **kwargs: Any,
     ) -> None:
-        """Create a virtualized data table widget with headers, scrolling, selection, and cell editing.
+        """Create a scrollable data table widget with headers, sorting, filtering, selection, and cell editing.
 
-        See the project documentation for the full parameter reference.
+        See ``docs/table.md`` for the full parameter reference.
+
+        ``data`` and ``values`` are mutually exclusive. Passing ``headers``,
+        ``sort_key``, ``filter``, or ``checked_only=True`` alongside an existing
+        ``data`` store updates that shared store in place. ``show_headers`` defaults
+        to True whenever headers exist and False otherwise. ``row_height``,
+        ``header_height``, and ``border_spacing`` are clamped to their minimums.
 
         Raises:
-            ValueError: If both ``data`` and ``values`` are passed, or if ``data`` is not tabular (2D) row data.
+            ValueError: If both ``data`` and ``values`` are passed, if ``data`` is
+                not tabular (2D) row data, or if ``selection_target``,
+                ``selection_mode``, or ``column_types`` has an invalid value.
         """
         if data is not None and values is not None:
             raise ValueError("Cannot pass both 'data' and 'values' to CTkTable")
@@ -206,7 +214,6 @@ class CTkTable(ctk.CTkFrame):
             self._headers = data.headers
         self._show_headers: bool = (self._headers is not None) if show_headers is None else bool(show_headers)
 
-        # Colors, fonts, alignment, and per-column setting lookup
         self._style = StyleResolver(
             options={
                 "font": font,
@@ -229,7 +236,7 @@ class CTkTable(ctk.CTkFrame):
             apply_font_scaling=self._apply_font_scaling,
         )
 
-        # Column type rules (initialized before data model and layout manager)
+        # Column type rules must be ready before the data store and layout manager query _is_image_column
         self._column_types_default: ColumnType = "text"
         self._column_types_cols: dict[int, ColumnType] = {}
         self._raw_column_types: ColumnType | dict[int | str, ColumnType] = column_types
@@ -242,7 +249,6 @@ class CTkTable(ctk.CTkFrame):
         self.on_image_remove: Callable[[int, int], None] | None = on_image_remove
         self.on_cell_double_click: Callable[[int, int], None] | None = on_cell_double_click
 
-        # Core Collaborator Engines
         self._raw_sort_key = sort_key
         normalized_sort_key = self._normalize_sort_key_for_model(sort_key)
         if data is not None:
@@ -272,13 +278,11 @@ class CTkTable(ctk.CTkFrame):
             )
         self._attach_store_hooks(self._data_store)
 
-        # Value formatting rules
         self._raw_formatters = dict(formatters) if isinstance(formatters, dict) else formatters
         self._formatter_default: Callable[[Any], Any] | None = None
         self._formatter_cols: dict[int, Callable[[Any], Any]] = {}
         self._set_formatter_rules(formatters)
 
-        # Column visibility, widths, geometry, and auto-fit
         self._layout_mgr = ColumnLayoutManager(
             self,
             self._data_store,
@@ -296,7 +300,6 @@ class CTkTable(ctk.CTkFrame):
             is_image_column=self._is_image_column,
         )
 
-        # Editing rules
         self._editable_default: bool = False
         self._editable_cols: dict[int, bool] = {}
         self._raw_editable = editable
@@ -308,30 +311,24 @@ class CTkTable(ctk.CTkFrame):
         self.on_select: Callable[[Any], None] | None = on_select
         self._copyable: bool = copyable
 
-        # Grid, header and body canvases, scrollbars, and corner fillers
         self._create_widgets()
 
-        # Bounded LRU cache for scaled image-column thumbnails
         self._thumbnail_cache = ThumbnailCache(
             master=self._table_canvas,
             max_size=image_cache_size,
             on_ready=self._on_thumbnails_ready,
         )
 
-        # Scroll position, mouse wheel, and scrollbar handling
         self._scroll_controller = self._create_scroll_controller()
 
-        # In-place cell editing text box
         self._editor = CellEditor(
             canvas=self._table_canvas,
             on_commit=self._commit_edit,
             on_cancel=self._cancel_edit,
         )
 
-        # Keyboard navigation and shortcuts
         self._keyboard_router = self._create_keyboard_router()
 
-        # Header hover, click sorting, and divider dragging
         self._header_controller = self._create_header_controller(header_sortable)
 
         self._option_setters = self._create_option_setters()
@@ -346,7 +343,6 @@ class CTkTable(ctk.CTkFrame):
     # -------------------------------------------------------------------------
 
     def _create_widgets(self) -> None:
-        """Build the grid, the header and body canvases, the scrollbars, and the corner fillers."""
         self.grid_propagate(False)
         self.grid_rowconfigure(0, weight=0)
         self.grid_rowconfigure(1, weight=1)
@@ -368,7 +364,6 @@ class CTkTable(ctk.CTkFrame):
         self._bottom_corner = tk.Frame(self, highlightthickness=0, bd=0)
 
     def _create_scroll_controller(self) -> ScrollController:
-        """Build the controller that tracks scroll position, mouse wheel, and scrollbars."""
         return ScrollController(
             self,
             self._table_canvas,
@@ -384,7 +379,6 @@ class CTkTable(ctk.CTkFrame):
         )
 
     def _create_keyboard_router(self) -> KeyboardRouter:
-        """Build the router that turns key presses into focus moves, selections, edits, and copying."""
         return KeyboardRouter(
             self._data_store,
             self._selection_manager,
@@ -403,7 +397,6 @@ class CTkTable(ctk.CTkFrame):
         )
 
     def _create_header_controller(self, header_sortable: bool | dict[int | str, bool]) -> HeaderController:
-        """Build the controller that handles header hover, click sorting, and divider dragging."""
         return HeaderController(
             self,
             self._header_canvas,
@@ -429,7 +422,6 @@ class CTkTable(ctk.CTkFrame):
     # -------------------------------------------------------------------------
 
     def _setup_event_bindings(self) -> None:
-        """Register mouse, keyboard, resize, and edit handlers across canvases."""
         self._scroll_controller.bind_events()
 
         self._table_canvas.bind("<Button-1>", self._on_body_click)
@@ -465,12 +457,10 @@ class CTkTable(ctk.CTkFrame):
         self._data_store.set_sort_key_rules(self._normalize_sort_key_for_model(self._raw_sort_key))
 
     def _attach_store_hooks(self, store: CTkDataStore) -> None:
-        """Subscribe to store change events and register image-column sorting hook."""
         store.register_image_column_predicate(self._is_image_column)
         store.subscribe(self._on_store_change)
 
     def _detach_store_hooks(self, store: CTkDataStore) -> None:
-        """Unsubscribe from store change events and remove image-column sorting hook."""
         store.unsubscribe(self._on_store_change)
         store.unregister_image_column_predicate(self._is_image_column)
 
@@ -557,14 +547,13 @@ class CTkTable(ctk.CTkFrame):
 
     @override
     def _set_appearance_mode(self, mode_string: str) -> None:
-        """Update colors and repaint the table when the appearance mode changes."""
         super()._set_appearance_mode(mode_string)
         self._update_colors()
         self._redraw()
 
     @override
     def _set_scaling(self, *args: Any, **kwargs: Any) -> None:
-        """Update font scaling, layout positions, and repaint when the display scale changes."""
+        """Clear cached thumbnails (sized for the old DPI), rebuild fonts, re-grid, and repaint on scale changes."""
         super()._set_scaling(*args, **kwargs)
         self._thumbnail_cache.clear()
         self._style.update_fonts()
@@ -572,7 +561,7 @@ class CTkTable(ctk.CTkFrame):
         self._redraw()
 
     def _apply_headers(self, headers: list[str] | dict[int | str, str] | None, initial_cols: int = 0) -> None:
-        """Apply or patch header titles from a list, dictionary, or None."""
+        """Replace headers from a list/None, or patch existing headers from a dict ('default' fills all slots)."""
         if headers is None:
             self._headers = None
             return
@@ -614,13 +603,12 @@ class CTkTable(ctk.CTkFrame):
             self._headers = new_headers
 
     def _get_border_spacing(self) -> int:
-        """Calculate the total scaled outer border gap in pixels."""
+        """Add ``_border_width`` to ``_border_spacing`` and return the scaled outer gap in pixels."""
         border = int(self._border_width) if self._border_width else 0
         raw_spacing = self._border_spacing + border
         return scale(self, raw_spacing)
 
     def _re_grid_components(self) -> None:
-        """Place the header canvas, body canvas, scrollbars, and filler corners into the grid."""
         spacing = self._get_border_spacing()
 
         if self._show_headers:
@@ -658,11 +646,9 @@ class CTkTable(ctk.CTkFrame):
     # -------------------------------------------------------------------------
 
     def _get_current_image_column_widths(self, visible_cols: list[int], col_widths: list[int]) -> dict[int, int]:
-        """Return current rendered pixel widths keyed by visible image column index."""
         return {col: col_widths[idx] for idx, col in enumerate(visible_cols) if self._is_image_column(col)}
 
     def _cancel_resize_settle_timer(self) -> None:
-        """Cancel any pending timer waiting for viewport resize to settle."""
         if self._resize_settle_after_id is not None:
             with suppress(tk.TclError):
                 self.after_cancel(self._resize_settle_after_id)
@@ -681,12 +667,11 @@ class CTkTable(ctk.CTkFrame):
             self._redraw()
 
     def _on_thumbnails_ready(self) -> None:
-        """Repaint once after a batch of background thumbnails finishes converting."""
         if not self._destroyed:
             self._redraw()
 
     def _on_viewport_resized(self) -> None:
-        """Resize the header to match its configured height and repaint after the body canvas changes size."""
+        """Sync header height, defer thumbnail loads while image column widths change, and repaint."""
         if self._destroyed or not self.winfo_exists():
             return
         self._header_canvas.configure(height=self._get_scaled_header_height())
@@ -706,7 +691,12 @@ class CTkTable(ctk.CTkFrame):
         self._redraw()
 
     def scroll_to(self, row: int | None = None, col: int | str | None = None) -> None:
-        """Scroll the view automatically so a specific row or column is visible on screen."""
+        """Scroll just far enough to show ``row`` and ``col``.
+
+        No-op before the canvas is laid out (width or height <= 1), or when
+        ``row`` is None and ``col`` is hidden or does not resolve. Out-of-range
+        rows are clamped to the visible range.
+        """
         resolved_col = self._style.resolve_col_index(col) if col is not None else None
         if row is None and col is not None and resolved_col is None:
             return
@@ -720,7 +710,6 @@ class CTkTable(ctk.CTkFrame):
         self,
         formatters: Callable[[Any], Any] | dict[int | str, Callable[[Any], Any]] | None,
     ) -> None:
-        """Update column formatters, mapping header titles to logical column indexes."""
         self._raw_formatters = dict(formatters) if isinstance(formatters, dict) else formatters
         if callable(formatters):
             self._formatter_default = formatters
@@ -734,12 +723,10 @@ class CTkTable(ctk.CTkFrame):
             self._formatter_cols.clear()
 
     def _has_formatter(self, col: int) -> bool:
-        """Return whether a column has a custom formatter assigned."""
         return col in self._formatter_cols or self._formatter_default is not None
 
     @staticmethod
     def _normalize_column_type(value: Any) -> ColumnType:
-        """Validate and normalize a column type name."""
         if isinstance(value, str):
             normalized = value.lower().strip()
             if normalized in _VALID_COLUMN_TYPES:
@@ -748,7 +735,6 @@ class CTkTable(ctk.CTkFrame):
         raise ValueError(f"Invalid column type {value!r}; expected one of: {expected}")
 
     def _set_column_types_rules(self, column_types: ColumnType | dict[int | str, ColumnType]) -> None:
-        """Replace column type rules with a single type or a per-column dict (defaulting to 'text')."""
         self._raw_column_types = column_types
         self._column_types_default = "text"
         self._column_types_cols.clear()
@@ -762,7 +748,6 @@ class CTkTable(ctk.CTkFrame):
             self._column_types_default = self._normalize_column_type(column_types)
 
     def _is_image_column(self, col: int) -> bool:
-        """Return whether the given logical column is configured to display images."""
         return self._column_types_cols.get(col, self._column_types_default) == "image"
 
     def _get_first_visible_image_column(self) -> int | None:
@@ -773,7 +758,7 @@ class CTkTable(ctk.CTkFrame):
         return None
 
     def _format_cell(self, col: int, value: Any) -> str:
-        """Transform a raw cell value using the column's formatter, falling back to str()."""
+        """Format a cell value for display (uses image labels for image columns, maps None to '', and falls back to str() on formatter errors)."""
         formatter = self._formatter_cols.get(col, self._formatter_default)
         if self._is_image_column(col):
             return resolve_image_label(value, formatter)
@@ -786,7 +771,6 @@ class CTkTable(ctk.CTkFrame):
         return str(value)
 
     def _set_editable_rules(self, editable: bool | dict[int | str, bool]) -> None:
-        """Replace editable rules with a single bool or a per-column dict (defaulting to False)."""
         self._raw_editable = editable
         self._editable_default = False
         self._editable_cols.clear()
@@ -800,14 +784,13 @@ class CTkTable(ctk.CTkFrame):
             self._editable_default = bool(editable)
 
     def _has_editable_cells(self) -> bool:
-        """Check whether at least one column permits cell editing."""
         total_cols = self._get_total_cols()
         if total_cols == 0:
             return self._editable_default
         return any(self._is_column_editable(c) for c in range(total_cols))
 
     def _is_column_editable(self, col: int) -> bool:
-        """Check whether users are allowed to edit cells in this column."""
+        """Check whether a column is editable (image columns always False > explicit per-column rule > formatted columns default False > default)."""
         if self._is_image_column(col):
             return False
         if col in self._editable_cols:
@@ -817,7 +800,7 @@ class CTkTable(ctk.CTkFrame):
         return self._editable_default
 
     def _start_editing(self, visual_row: int, col: int) -> None:
-        """Open a floating text box over the target cell so the user can type."""
+        """Commit any open edit, scroll the cell into view, and open the floating editor (no-op if hidden, non-editable, or out of range)."""
         if not self._is_column_editable(col):
             return
         if not (0 <= visual_row < self._data_store.visible_count and 0 <= col < self._get_total_cols()):
@@ -896,7 +879,6 @@ class CTkTable(ctk.CTkFrame):
         self._redraw()
 
     def _cancel_edit(self) -> None:
-        """Close the open text box and discard any unsaved changes."""
         self._editor.destroy_editor()
         with suppress(tk.TclError):
             self._table_canvas.focus_set()
@@ -907,7 +889,6 @@ class CTkTable(ctk.CTkFrame):
     # -------------------------------------------------------------------------
 
     def _get_cell_at(self, pixel_x: float, pixel_y: float) -> tuple[int, int] | None:
-        """Translate raw canvas pixel coordinates into (display_row, col_index), or None if out of bounds."""
         if self._data_store.visible_count == 0:
             return None
 
@@ -971,7 +952,6 @@ class CTkTable(ctk.CTkFrame):
         return self._image_checkboxes or self._image_expand_button or self._image_remove_button
 
     def _hit_test_image_action(self, pixel_x: float, pixel_y: float) -> tuple[str, int, int] | None:
-        """Return (action_name, display_row, col) when a pointer hits an upper-right image icon."""
         if not (self._image_expand_button or self._image_remove_button):
             return None
 
@@ -1073,7 +1053,6 @@ class CTkTable(ctk.CTkFrame):
             self.on_cell_double_click(row_id, col)
 
     def _notify_command(self) -> None:
-        """Fire the user-provided selection callback with current selected items."""
         if self.on_select:
             selected = (
                 self.get_selected_rows() if self._selection_manager.target == "row" else self.get_selected_cells()
@@ -1085,11 +1064,16 @@ class CTkTable(ctk.CTkFrame):
     # -------------------------------------------------------------------------
 
     def auto_fit_columns(self, columns: list[int | str] | None = None) -> None:
-        """Calculate and snap column widths to fit content in a single batched pass."""
+        """Snap the given columns (or all visible non-image columns when None) to fit their content.
+
+        Silently skips image columns and unknown keys. Samples at most
+        AUTOFIT_SAMPLE_ROWS visible rows and freezes any flexing 'fill' columns
+        to explicit pixel widths first.
+        """
         self._layout_mgr.auto_fit_columns(columns)
 
     def auto_fit_column(self, col_index: int | str) -> None:
-        """Calculate and snap column width to fit header and cell text (freezes flexing 'fill' columns)."""
+        """Snap one column to fit its header and sampled text (freezes 'fill' columns; no-op for image or unknown columns)."""
         self._layout_mgr.auto_fit_column(col_index)
 
     # -------------------------------------------------------------------------
@@ -1097,7 +1081,6 @@ class CTkTable(ctk.CTkFrame):
     # -------------------------------------------------------------------------
 
     def _redraw_header(self) -> None:
-        """Render the pinned table header bar with column dividers, sort glyphs, and hover highlights."""
         if self._destroyed or not self.winfo_exists() or not self._show_headers:
             return
 
@@ -1153,7 +1136,6 @@ class CTkTable(ctk.CTkFrame):
         )
 
     def _redraw(self) -> None:
-        """Synchronize header, body viewport, and scrollbars."""
         if self._destroyed or not self.winfo_exists():
             return
 
@@ -1183,11 +1165,9 @@ class CTkTable(ctk.CTkFrame):
         scaled_padding = scale(self, CELL_HORIZONTAL_PADDING)
         divider_hex = self._style.colors["divider"]
 
-        # Pinned header rendering
         if self._show_headers:
             self._redraw_header()
 
-        # Body viewport rendering
         scaled_row = self._get_scaled_row_height()
         total_content_height = total_rows * scaled_row
 
@@ -1250,7 +1230,6 @@ class CTkTable(ctk.CTkFrame):
             checkbox_col=self._get_first_visible_image_column(),
         )
 
-        # Synchronize scrollbars
         self._renderer.sync_scrollbars(
             v_scrollbar=self._v_scrollbar,
             h_scrollbar=self._h_scrollbar,
@@ -1290,7 +1269,11 @@ class CTkTable(ctk.CTkFrame):
         return self._selection_manager.get_selected_cells(self._layout_mgr.get_visible_columns())
 
     def select_row(self, row_index: int, notify: bool = True) -> None:
-        """Select a single row by display index (no-op outside 'row' target mode)."""
+        """Select a single row by display index (no-op when selection_target != 'row' or selection_mode == 'none').
+
+        Raises:
+            IndexError: If ``row_index`` is out of range.
+        """
         if not self._selection_manager.select_row(row_index, self._data_store.visible_count):
             return
         if notify:
@@ -1306,7 +1289,11 @@ class CTkTable(ctk.CTkFrame):
         self._redraw()
 
     def select_cell(self, row_index: int, col_index: int, notify: bool = True) -> None:
-        """Select a single cell by display coordinates (no-op outside 'cell' target mode)."""
+        """Select a single cell by display coordinates (no-op when selection_target != 'cell' or selection_mode == 'none').
+
+        Raises:
+            IndexError: If ``row_index`` or ``col_index`` is out of range.
+        """
         total_cols = self._get_total_cols()
         if not self._selection_manager.select_cell(row_index, col_index, self._data_store.visible_count, total_cols):
             return
@@ -1323,7 +1310,7 @@ class CTkTable(ctk.CTkFrame):
         self._redraw()
 
     def select_all(self, notify: bool = True) -> None:
-        """Select all rows or all visible cells if multiple mode is active."""
+        """Select all rows or visible cells (selection is a no-op unless selection_mode == 'multiple', though ``on_select`` still fires when ``notify`` is True)."""
         self._selection_manager.select_all(self._data_store.visible_count, self._layout_mgr.get_visible_columns())
         if notify:
             self._notify_command()
@@ -1337,14 +1324,19 @@ class CTkTable(ctk.CTkFrame):
         self._redraw()
 
     def edit_focused_cell(self) -> None:
-        """Trigger in-place editing on the currently focused cell."""
+        """Start editing the focused cell (no-op if nothing is focused or the column is hidden or read-only)."""
         f_row = self._selection_manager.focused_row
         f_col = self._selection_manager.focused_col
         if f_row is not None and f_col is not None:
             self._start_editing(f_row, f_col)
 
     def start_editing(self, row: int, col: int) -> None:
-        """Public hook to initiate in-place editing at a given cell."""
+        """Open the in-place editor at ``(row, col)``, committing any open edit first.
+
+        No-op if the coordinates are out of range, the column is hidden, or the
+        column is read-only (including image columns and formatted columns
+        without an explicit per-column ``editable=True`` override).
+        """
         self._start_editing(row, col)
 
     # -------------------------------------------------------------------------
@@ -1366,7 +1358,11 @@ class CTkTable(ctk.CTkFrame):
         return self._data_store.get_checked_ids(visible_only=visible_only)
 
     def is_row_checked(self, row_index: int) -> bool:
-        """Return whether the visible row at row_index is checked."""
+        """Return whether the visible row at ``row_index`` is checked.
+
+        Raises:
+            IndexError: If ``row_index`` is out of range.
+        """
         return self._data_store.is_checked(row_index)
 
     def set_row_checked(
@@ -1376,15 +1372,16 @@ class CTkTable(ctk.CTkFrame):
         notify: bool = False,
         redraw: bool = True,
     ) -> None:
-        """Set whether the visible row at row_index is checked (ignored when ticking a blank first image cell)."""
+        """Set whether the visible row at row_index is checked (ignored when ticking a blank first image cell).
+
+        Raises:
+            IndexError: If ``row_index`` is out of range.
+        """
         want_checked = bool(checked)
         if want_checked:
             first_img_col = self._get_first_visible_image_column()
             if first_img_col is not None:
-                try:
-                    raw_val = self._data_store.get_cell(row_index, first_img_col)
-                except IndexError:
-                    return
+                raw_val = self._data_store.get_cell(row_index, first_img_col)
                 if parse_image_cell(raw_val)[0] is None:
                     return
         prev_redraw = self._in_configure
@@ -1412,7 +1409,11 @@ class CTkTable(ctk.CTkFrame):
                 self._configure_needs_redraw = False
 
     def copy_selection(self) -> str:
-        """Copy visible selected rows or cells to the system clipboard as TSV."""
+        """Copy visible selected rows or cells to the clipboard as TSV and return the copied text.
+
+        Falls back to the single focused cell when nothing is selected. Returns
+        '' without touching the clipboard when nothing is selected or focused.
+        """
         tsv_data = self._selection_manager.export_tsv(
             self._data_store,
             visible_cols=self._layout_mgr.get_visible_columns(),
@@ -1428,8 +1429,12 @@ class CTkTable(ctk.CTkFrame):
     def get(self, row: int | None = None, column: int | str | None = None) -> Any:
         """Return visible table data in current display order.
 
+        Returns a single cell when both ``row`` and ``column`` are given, a row
+        list for ``row`` only, a column list for ``column`` only, or all visible
+        rows when both are omitted.
+
         Raises:
-            IndexError: If ``column`` is not found or is out of range.
+            IndexError: If ``row`` or ``column`` is out of range or ``column`` is not found.
         """
         if row is not None:
             if column is not None:
@@ -1452,7 +1457,11 @@ class CTkTable(ctk.CTkFrame):
         return self._data_store.get_all()
 
     def get_row(self, row_index: int) -> list[Any]:
-        """Return the record values at visible display index row_index."""
+        """Return the record values at visible display index ``row_index``.
+
+        Raises:
+            IndexError: If ``row_index`` is out of range.
+        """
         return self._data_store.get_record(row_index)
 
     @overload
@@ -1466,7 +1475,11 @@ class CTkTable(ctk.CTkFrame):
         ...
 
     def get_row_id(self, display_row: int | Sequence[int]) -> int | list[int]:
-        """Translate one or multiple visual display row indexes to permanent row IDs."""
+        """Translate one or multiple visual display row indexes to permanent row IDs.
+
+        Raises:
+            IndexError: If any display row index is out of range.
+        """
         if isinstance(display_row, (list, tuple, set)):
             return [self._data_store.get_record_id(r) for r in display_row]
         return self._data_store.get_record_id(display_row)
@@ -1482,20 +1495,30 @@ class CTkTable(ctk.CTkFrame):
         ...
 
     def get_display_row(self, row_id: int | Sequence[int]) -> int | None | list[int | None]:
-        """Translate permanent row ID(s) to visible display index(es), returning None for hidden rows."""
+        """Translate permanent row ID(s) to visible display index(es).
+
+        Returns None for rows hidden by an active filter.
+
+        Raises:
+            IndexError: If any ``row_id`` does not exist in the store.
+        """
         if isinstance(row_id, (list, tuple, set)):
             return [self._data_store.get_display_index(r) for r in row_id]
         return self._data_store.get_display_index(row_id)
 
     def get_row_by_id(self, row_id: int) -> list[Any]:
-        """Return the record values matching a permanent row ID (even when hidden by a filter)."""
+        """Return the record values matching a permanent row ID (even when hidden by a filter).
+
+        Raises:
+            IndexError: If ``row_id`` is not found in the store.
+        """
         return self._data_store.get_record_by_id(row_id)
 
     def get_cell(self, row_index: int, col_index: int | str) -> Any:
         """Return the cell value at display row and column.
 
         Raises:
-            IndexError: If ``col_index`` is not found.
+            IndexError: If ``row_index`` or ``col_index`` is out of range or ``col_index`` is not found.
         """
         c = self._style.resolve_col_index(col_index)
         if c is None:
@@ -1503,10 +1526,10 @@ class CTkTable(ctk.CTkFrame):
         return self._data_store.get_cell(row_index, c)
 
     def get_cell_text_color(self, row_index: int, col_index: int | str) -> str | tuple[str, str] | None:
-        """Return the custom text color assigned to a cell at display row and column.
+        """Return the custom text color assigned to a cell, or None if unset.
 
         Raises:
-            IndexError: If ``col_index`` is not found.
+            IndexError: If ``row_index`` is out of range or ``col_index`` is not found.
         """
         c = self._style.resolve_col_index(col_index)
         if c is None:
@@ -1521,10 +1544,12 @@ class CTkTable(ctk.CTkFrame):
         color: str | tuple[str, str] | None,
         redraw: bool = True,
     ) -> None:
-        """Assign or remove a custom text color for a specific cell at display row and column.
+        """Assign or remove (when ``color`` is None) a custom text color for a cell.
+
+        Selected text color still takes priority while the cell or row is selected.
 
         Raises:
-            IndexError: If ``col_index`` is not found.
+            IndexError: If ``row_index`` is out of range or ``col_index`` is not found.
         """
         c = self._style.resolve_col_index(col_index)
         if c is None:
@@ -1550,7 +1575,7 @@ class CTkTable(ctk.CTkFrame):
         """Return the displayed text of a cell at display row and column.
 
         Raises:
-            IndexError: If ``col_index`` is not found.
+            IndexError: If ``row_index`` or ``col_index`` is out of range or ``col_index`` is not found.
         """
         c = self._style.resolve_col_index(col_index)
         if c is None:
@@ -1559,7 +1584,7 @@ class CTkTable(ctk.CTkFrame):
         return self._format_cell(c, val)
 
     def get_column_formatter(self, column: int | str) -> Callable[[Any], Any] | None:
-        """Return the custom formatter function assigned to a column.
+        """Return the formatter for ``column``, falling back to the default formatter (or None if neither is set).
 
         Raises:
             IndexError: If ``column`` is not found.
@@ -1576,6 +1601,10 @@ class CTkTable(ctk.CTkFrame):
         redraw: bool = True,
     ) -> None:
         """Assign or remove a custom display formatter for a specific column.
+
+        Passing ``formatter=None`` removes only the column override, so any
+        default formatter still applies. Cancels an active edit if adding the
+        formatter makes the column read-only.
 
         Raises:
             IndexError: If ``column`` is not found.
@@ -1624,16 +1653,18 @@ class CTkTable(ctk.CTkFrame):
             self._redraw()
 
     def _clear_tick_if_first_image_blank(self, row_id: int, col: int, new_value: Any) -> None:
-        """Clear a row's checkmark when its first visible image column cell becomes blank."""
         first_img_col = self._get_first_visible_image_column()
         if first_img_col is not None and col == first_img_col and parse_image_cell(new_value)[0] is None:
             self._data_store.set_id_checked(row_id, False, source=self)
 
     def update_cell(self, row_index: int, col_index: int | str, value: Any, notify: bool = True) -> None:
-        """Update a specific cell value in-place, re-applying live filter and sort rules.
+        """Update a cell in place, re-applying live filter and sort rules.
+
+        Clears the row's checkmark if ``col_index`` is the first visible image
+        column and ``value`` leaves it blank.
 
         Raises:
-            IndexError: If ``col_index`` is not found.
+            IndexError: If ``row_index`` is out of range or ``col_index`` is not found.
         """
         c = self._style.resolve_col_index(col_index)
         if c is None:
@@ -1645,7 +1676,15 @@ class CTkTable(ctk.CTkFrame):
             self.on_cell_edit(row_id, c, old_val, value)
 
     def update_row(self, display_row: int, values: list[Any], notify: bool = True) -> None:
-        """Update an entire row in-place, re-applying live filter and sort rules."""
+        """Update an entire row in place, re-applying live filter and sort rules.
+
+        Cancels an active edit on that row, pads short ``values`` lists with '',
+        clears the row checkmark if the first visible image cell becomes blank,
+        and calls ``on_cell_edit`` once per changed cell when ``notify`` is True.
+
+        Raises:
+            IndexError: If ``display_row`` is out of range.
+        """
         if self._editor.is_editing and self._selection_manager.focused_row == display_row:
             self._cancel_edit()
 
@@ -1664,7 +1703,7 @@ class CTkTable(ctk.CTkFrame):
                     self.on_cell_edit(row_id, c, old_row[c], values[c])
 
     def get_header(self, col_index: int) -> str:
-        """Return the header title for a specific column index."""
+        """Return the header title for ``col_index``, or '' if headers are unset or out of range."""
         if self._headers is not None and 0 <= col_index < len(self._headers):
             return self._headers[col_index]
         return ""
@@ -1673,12 +1712,8 @@ class CTkTable(ctk.CTkFrame):
         """Set or update the title for a specific column header."""
         self.configure(headers={col_index: title})
 
-    # Keep undocumented in public API guides
-    def get_displayed_header(self, col_index: int | str) -> str:
-        """Return the full header title currently displayed on screen, including any active sort arrow.
-
-        Internal / Undocumented: Omit from public documentation and user guides.
-        """
+    def _get_displayed_header(self, col_index: int | str) -> str:
+        """Return the full header title currently displayed on screen, including any active sort arrow."""
         c = self._style.resolve_col_index(col_index)
         if c is None:
             return ""
@@ -1692,16 +1727,19 @@ class CTkTable(ctk.CTkFrame):
         return base_title
 
     def is_column_sortable(self, col_index: int | str) -> bool:
-        """Return whether clicking the given column header is allowed to sort the table."""
+        """Return whether clicking the column header sorts the table (True if ``col_index`` does not resolve)."""
         c = self._style.resolve_col_index(col_index)
         if c is None or not hasattr(self, "_header_controller"):
             return True
         return self._header_controller.is_column_sortable(c)
 
     def insert_row(self, index: int | None = None, values: list[Any] | None = None) -> int | None:
-        """Insert a row at display position index (or append if None).
+        """Insert a row at display position ``index`` (or append if None).
 
-        Returns the new visible display index, or None if the active filter hides it immediately.
+        Fills the row with empty strings when ``values`` is None. Inserting at an
+        explicit ``index`` while sorted bakes the current sort order into storage
+        first. Returns the new visible display index, or None if the active
+        filter hides it immediately.
         """
         self._cancel_edit()
         total_cols = self._get_total_cols()
@@ -1710,7 +1748,7 @@ class CTkTable(ctk.CTkFrame):
         return visual_insert_pos
 
     def delete_rows(self, row_indexes: list[int] | set[int] | int) -> None:
-        """Delete one or multiple visible display rows permanently."""
+        """Permanently delete visible display rows (clearing sort/filter never restores them; out-of-range indexes are ignored)."""
         self._cancel_edit()
         self._data_store.delete_by_display_indexes(row_indexes, source=self)
 
@@ -1733,7 +1771,7 @@ class CTkTable(ctk.CTkFrame):
         return self._data_store.get_filter()
 
     def set_checked_only(self, enabled: bool) -> None:
-        """Show only checked rows (combining with any active custom filter)."""
+        """Show only checked rows, combining with any active custom filter (no-op if unchanged)."""
         self._cancel_edit()
         self._data_store.set_checked_only(enabled, source=self)
 
@@ -1742,7 +1780,9 @@ class CTkTable(ctk.CTkFrame):
         return self._data_store.get_checked_only()
 
     def sort_by(self, column_or_key: int | str | Callable[[list[Any]], Any], ascending: bool = True) -> None:
-        """Sort rows by column index, header name, or custom key function without mutating storage.
+        """Sort rows by column index, header name, or key function without mutating storage.
+
+        Silently does nothing when an integer column index is out of range.
 
         Raises:
             IndexError: If a string column name is not found.
@@ -1769,7 +1809,7 @@ class CTkTable(ctk.CTkFrame):
         self._data_store.clear_sort(source=self)
 
     def commit_sort(self) -> None:
-        """Commit active sort order into storage for all rows (including hidden ones) and reset sort state."""
+        """Commit active sort order into storage for all rows (including hidden ones) and reset sort state (no-op if unsorted)."""
         self._commit_edit()
         self._data_store.commit_sort(source=self)
 
@@ -1798,7 +1838,11 @@ class CTkTable(ctk.CTkFrame):
 
     @override
     def cget(self, attribute_name: str) -> Any:
-        """Retrieve table widget configuration options."""
+        """Retrieve a table widget configuration option.
+
+        Raises:
+            ValueError: If ``attribute_name`` is not a recognized option.
+        """
         if hasattr(self, "_option_getters"):
             getter = self._option_getters.get(attribute_name)
             if getter is not None:
@@ -1809,10 +1853,16 @@ class CTkTable(ctk.CTkFrame):
 
     @override
     def configure(self, require_redraw: bool = False, **kwargs: Any) -> None:
-        """Configure widget options dynamically and refresh the viewport in a single batched pass.
+        """Update widget options in a single batched pass.
+
+        When ``headers`` and ``show_headers`` are passed together, ``show_headers``
+        is applied after ``headers`` and takes precedence.
 
         Raises:
-            ValueError: If both ``data`` and ``values`` are passed, or if ``data`` is not tabular (2D) row data.
+            ValueError: If both ``data`` and ``values`` are passed, if ``data`` is
+                not tabular (2D) row data, if ``selection_target``,
+                ``selection_mode``, or ``column_types`` has an invalid value, or
+                if an option name is unknown.
         """
         if "data" in kwargs and "values" in kwargs:
             raise ValueError("Cannot pass both 'data' and 'values' to CTkTable")
@@ -1860,7 +1910,6 @@ class CTkTable(ctk.CTkFrame):
     # -------------------------------------------------------------------------
 
     def _create_option_getters(self) -> dict[str, Callable[[], Any]]:
-        """Map each table-specific option name to the function that reads its current value."""
         return {
             "data": lambda: self._data_store,
             "values": lambda: self._data_store.records,
@@ -1934,7 +1983,6 @@ class CTkTable(ctk.CTkFrame):
     def _get_formatters_setting(
         self,
     ) -> Callable[[Any], Any] | dict[int | str, Callable[[Any], Any]] | None:
-        """Return active formatter rules."""
         if not self._formatter_cols:
             return self._formatter_default
         rules: dict[int | str, Callable[[Any], Any]] = dict(self._formatter_cols)
@@ -1946,13 +1994,12 @@ class CTkTable(ctk.CTkFrame):
         self,
         formatters: Callable[[Any], Any] | dict[int | str, Callable[[Any], Any]] | None,
     ) -> None:
-        """Update column formatters and refresh the display."""
+        """Update column formatters and cancel any open edit if no editable columns remain."""
         self._set_formatter_rules(formatters)
         if not self._has_editable_cells():
             self._cancel_edit()
 
     def _get_editable_setting(self) -> bool | dict[int | str, bool]:
-        """Return the editable rules as one bool, or as a per-column dict with a 'default' entry."""
         if not self._editable_cols:
             return self._editable_default
         rules: dict[int | str, bool] = dict(self._editable_cols)
@@ -1992,12 +2039,10 @@ class CTkTable(ctk.CTkFrame):
         self._data_store.reset(new_values, is_tabular=True, source=self)
 
     def _configure_filter(self, predicate: Callable[[list[Any]], bool] | None) -> None:
-        """Set or clear the live row filter."""
         self._cancel_edit()
         self._data_store.set_filter(predicate, source=self)
 
     def _configure_checked_only(self, enabled: bool) -> None:
-        """Toggle showing only checked rows."""
         self._cancel_edit()
         self._data_store.set_checked_only(bool(enabled), source=self)
 
@@ -2032,14 +2077,12 @@ class CTkTable(ctk.CTkFrame):
             self._cancel_edit()
 
     def _configure_header_sortable(self, header_sortable: bool | dict[int | str, bool]) -> None:
-        """Change which column headers sort the table when clicked."""
         self._header_controller.set_sortable_rules(header_sortable)
 
     def _configure_copyable(self, copyable: bool) -> None:
         self._copyable = bool(copyable)
 
     def _get_column_types_setting(self) -> ColumnType | dict[int | str, ColumnType]:
-        """Return column type rules as a single type name or a per-column dict with a 'default' entry."""
         if not self._column_types_cols:
             return self._column_types_default
         rules: dict[int | str, ColumnType] = dict(self._column_types_cols)
@@ -2054,7 +2097,6 @@ class CTkTable(ctk.CTkFrame):
             self._cancel_edit()
 
     def _configure_image_cache_size(self, cache_size: int) -> None:
-        """Change the maximum number of thumbnails held in memory."""
         self._thumbnail_cache.set_max_size(cache_size)
 
     def _configure_image_checkboxes(self, enabled: bool) -> None:
@@ -2107,7 +2149,6 @@ class CTkTable(ctk.CTkFrame):
         self._border_spacing = max(0, int(border_spacing))
 
     def _configure_sort_key(self, sort_key: Any) -> None:
-        """Change how cell values are compared when sorting."""
         self._raw_sort_key = sort_key
         self._data_store.set_sort_key_rules(self._normalize_sort_key_for_model(sort_key))
 
