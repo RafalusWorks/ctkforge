@@ -61,8 +61,7 @@ def _format_progress(value: Any) -> str:
 
 def main() -> None:
     """Launch the column-styling and visibility demo window."""
-    # --- 1. Window & State ---
-    # Set up the main window, starting dimensions, and sample table rows.
+    # --- Window & State ---
     ctk.set_appearance_mode("Dark")
     ctk.set_default_color_theme("blue")
 
@@ -73,8 +72,7 @@ def main() -> None:
 
     values = _build_rows(repeats=5)
 
-    # --- 2. Callbacks & Helpers ---
-    # All functions triggered by the sidebar switches and window close button.
+    # --- Callbacks & Helpers ---
     def apply_status_highlights() -> None:
         """Apply individual cell text colors to highlight non-active employee statuses and names."""
         total_rows = len(table.get())
@@ -84,7 +82,7 @@ def main() -> None:
                 color = STATUS_COLORS[status_val]
                 table.set_cell_text_color(row_idx, "Status", color, redraw=False)
                 table.set_cell_text_color(row_idx, "Employee Name", color, redraw=False)
-        table._redraw()
+        table.configure(require_redraw=True)
 
     def toggle_status_highlights() -> None:
         """Toggle individual cell text coloring on or off for the Status column."""
@@ -134,8 +132,7 @@ def main() -> None:
         app.quit()
         app.destroy()
 
-    # --- 3. Controls Panel (Left Sidebar Switches) ---
-    # Every toggle switch in the left sidebar, listed in top-to-bottom display order.
+    # --- Navigation & Controls (Left Sidebar Switches) ---
     controls_frame = ctk.CTkFrame(app, fg_color="transparent")
     controls_frame.pack(side="left", fill="y", padx=(20, 10), pady=20, anchor="n")
 
@@ -192,8 +189,7 @@ def main() -> None:
     )
     selection_mode_switch.pack(anchor="w", pady=(0, 15))
 
-    # --- 4. Main Content Area (Table) ---
-    # Styled employee table filling the remaining space beside the sidebar.
+    # --- Main Content Area (Table) ---
     table = CTkTable(
         app,
         headers=HEADERS,
@@ -251,8 +247,7 @@ def main() -> None:
     )
     table.pack(side="left", fill="both", expand=True, padx=(10, 20), pady=20)
 
-    # --- 5. Initial State & Event Loop ---
-    # Apply initial row highlights after all widgets are built, then start the app.
+    # --- Initial State & Event Loop ---
     apply_status_highlights()
     app.protocol("WM_DELETE_WINDOW", on_closing)
     app.mainloop()

@@ -114,7 +114,10 @@ def hit_test_image_controls(
     show_expand: bool,
     show_remove: bool,
 ) -> ImageControlHit | None:
-    """Return which top-strip control sits under the pointer, or None if none match."""
+    """Return which top-strip control sits under the pointer, or None if none match.
+
+    Checkboxes take priority over action icons if expanded hit boxes overlap.
+    """
     if show_checkbox:
         checkbox_rect = get_image_checkbox_rect(
             x_left,
@@ -156,7 +159,10 @@ def draw_image_checkbox(
     divider_color_hex: str,
     checkbox_size: int,
 ) -> None:
-    """Draw the upper-left selection checkbox and optional checkmark onto canvas."""
+    """Draw the upper-left selection checkbox and optional checkmark onto canvas.
+
+    When is_selected is True, it overrides is_checked for both fill and outline colors.
+    """
     box_x1, box_y1, box_x2, box_y2 = rect
     if is_selected:
         box_fill = selected_bg_hex

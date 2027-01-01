@@ -117,7 +117,7 @@ def _is_valid_photo_row(row: list[Any]) -> bool:
 
 
 def _build_rows(repeats: int = 6) -> list[list[Any]]:
-    """Create 38 sample rows: 6 photos repeated 6 times, 1 missing file, and 1 blank cell."""
+    """Create sample rows by repeating the available scenery photos, plus one missing-file row and one blank row."""
     rows: list[list[Any]] = []
     categories = ["Mountains", "Coast", "Forest", "Valley", "Horizon", "Lake"]
     for batch in range(1, repeats + 1):
@@ -159,8 +159,7 @@ def _build_rows(repeats: int = 6) -> list[list[Any]]:
 
 def main() -> None:
     """Launch the interactive image-column demo window."""
-    # --- 1. Window & State ---
-    # Set up the main window, starting dimensions, and shared runtime state.
+    # --- Window & State ---
     app = ctk.CTk()
     app.title("CTkTable - Image Columns Demo")
     app.geometry("1120x640")
@@ -171,15 +170,12 @@ def main() -> None:
     all_rows = _build_rows()
     status_var = ctk.StringVar(value="Checked: 0 image(s) — tick upper-left boxes or double-click a read-only cell.")
 
-    # --- 2. Callbacks & Helpers ---
-    # All functions triggered by buttons, switches, and table clicks live here.
+    # --- Callbacks & Helpers ---
     def _on_image_check(_row_id: int, _checked: bool) -> None:
-        """Update the status bar with the current number of checked images."""
         count = len(table.get_checked_ids())
         status_var.set(f"Checked: {count} image(s)")
 
     def _clear_checks() -> None:
-        """Uncheck all image checkboxes and refresh the status bar."""
         table.clear_checked_rows()
         status_var.set("Checked: 0 image(s)")
 
@@ -223,7 +219,6 @@ def main() -> None:
         status_var.set(f"Double-clicked row_id={row_id}, col={col} ({record[1]})")
 
     def _toggle_mode(value: str) -> None:
-        """Switch between Dark and Light appearance modes."""
         ctk.set_appearance_mode(value)
 
     def _clear_preview(message: str, caption: str = "") -> None:
@@ -272,7 +267,7 @@ def main() -> None:
                 table.set_cell_text_color(row_idx, "Status", color, redraw=False)
                 table.set_cell_text_color(row_idx, "Camera", color, redraw=False)
                 table.set_cell_text_color(row_idx, "Lens Model", color, redraw=False)
-        table._redraw()
+        table.configure(require_redraw=True)
 
     def _on_show_images_toggled() -> None:
         """Switch the Photo column between thumbnail images and plain file names."""
@@ -284,21 +279,18 @@ def main() -> None:
             table.set_column_formatter("Photo", _format_photo_filename)
 
     def _on_custom_formatter_toggled() -> None:
-        """Toggle block-bar formatting on or off for the AI-blended column."""
         if custom_formatter_switch.get() == 1:
             table.set_column_formatter("AI-blended", _format_ai_blended)
         else:
             table.set_column_formatter("AI-blended", _format_ai_blended_plain)
 
     def _on_custom_color_toggled() -> None:
-        """Toggle cell text coloring on or off for Inactive and Probation rows."""
         if custom_color_switch.get() == 1:
             _apply_status_highlights()
         else:
             table.clear_cell_text_colors()
 
     def _on_hide_broken_toggled() -> None:
-        """Hide or restore rows whose photo is missing, broken, or blank."""
         hide = hide_broken_switch.get() == 1
         if hide:
             table.set_filter(_is_valid_photo_row)
@@ -333,12 +325,10 @@ def main() -> None:
         app.geometry(f"{new_w}x{logical_h}")
 
     def _on_closing() -> None:
-        """Stop the event loop immediately and destroy window resources."""
         app.quit()
         app.destroy()
 
-    # --- 3. Top Bar (Menu Buttons, Switches & Theme Toggle) ---
-    # Every control in the top menu bar, listed in exact left-to-right display order.
+    # --- Navigation & Controls (Menu Buttons, Switches & Theme Toggle) ---
     top_bar = ctk.CTkFrame(app, fg_color="transparent")
     top_bar.pack(fill="x", padx=16, pady=(14, 8))
 
@@ -370,8 +360,7 @@ def main() -> None:
     mode_switch.set("Dark")
     mode_switch.pack(side="right")
 
-    # --- 4. Main Content Area (Table & Side Preview Panel) ---
-    # Split layout: table fills remaining width; preview panel stays fixed at 280 px when visible.
+    # --- Main Content Area (Table & Side Preview Panel) ---
     content = ctk.CTkFrame(app, fg_color="transparent")
     content.pack(fill="both", expand=True, padx=16, pady=6)
     content.grid_columnconfigure(0, weight=1)
@@ -446,13 +435,11 @@ def main() -> None:
     )
     table.grid(row=0, column=0, sticky="nsew")
 
-    # --- 5. Bottom Status Bar ---
-    # Single-line readout at the bottom showing checked counts and action feedback.
+    # --- Bottom Status Bar ---
     status_bar = ctk.CTkLabel(app, textvariable=status_var, anchor="w")
     status_bar.pack(fill="x", padx=16, pady=(4, 12))
 
-    # --- 6. Initial State & Event Loop ---
-    # Apply initial row highlights after all widgets are built, then start the app.
+    # --- Initial State & Event Loop ---
     _apply_status_highlights()
     app.protocol("WM_DELETE_WINDOW", _on_closing)
     app.mainloop()
